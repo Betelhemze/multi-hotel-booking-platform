@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: grandstay_test
+      POSTGRES_USER: grandstay
+      POSTGRES_PASSWORD: grandstay_test_only
+    volumes:
+      - integration-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grandstay -d grandstay_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://grandstay:grandstay_test_only@db:5432/grandstay_test
+      JWT_SECRET: isolated-integration-test-secret-only
+      PORT: 4000
+      CLIENT_ORIGIN: http://localhost:58080
+      INTEGRATION_TESTS_ENABLED: "true"
+      MOCK_PAYMENT_RESULT: success
+      PAYMENT_PROVIDER: mock
+      CHAPA_MODE: test
+      FRONTEND_URL: http://localhost:58080
+      INITIAL_ADMIN_EMAIL: admin@grandstay.test
+      INITIAL_ADMIN_PASSWORD: GrandStay2026!
+      INITIAL_ADMIN_NAME: Integration Administrator
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  integration-db:
