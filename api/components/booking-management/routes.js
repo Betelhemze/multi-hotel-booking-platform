@@ -110,5 +110,49 @@ router.patch('/api/bookings/:id/cancel', authenticate, allow('CUSTOMER'), asyncR
   const client = await repository.connect();
   try {
     await client.query('BEGIN');
+    const bookingResult = await client.query(
+      'SELECT * FROM bookings WHERE id=$1 AND customer_id=$2 FOR UPDATE',
+      [req.params.id, req.user.sub]
+    );
+    const booking = bookingResult.rows[0];
+    if (!booking) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+    if (!canCancelBooking(booking)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Confirmed reservations can only be cancelled before check-in day' });
+    }
+    const result = await client.query(
+      "UPDATE bookings SET status='CANCELLED' WHERE id=$1 AND status='CONFIRMED' RETURNING *",
+      [booking.id]
+    );
+    if (!result.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Reservation status changed; refresh and try again' });
+    }
+    const details = await client.query(
+      'SELECT h.manager_id,h.name FROM rooms r JOIN hotels h ON h.id=r.hotel_id WHERE r.id=$1',
+      [booking.room_id]
+    );
+    await publish(ApplicationEvent.BOOKING_CANCELLED, {
+      actorId: req.user.sub,
+      customerId: req.user.sub,
+      managerId: details.rows[0].manager_id,
+      hotelName: details.rows[0].name,
+      bookingId: booking.id,
+      reference: booking.reference
+    }, { database: client });
+    await client.query('COMMIT');
+    res.json({ booking: result.rows[0] });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+router.get('/api/customer/dashboard', authenticate, allow('CUSTOMER'), asyncRoute(async (req, res) => {
 
 export default router;
