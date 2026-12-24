@@ -13,19 +13,3 @@ export class MockPaymentProvider {
     return { reference, status: outcome === 'success' ? 'SUCCEEDED' : 'FAILED' };
   }
 }
-
-export class PaymentAdapter {
-  constructor(provider) {
-    this.provider = assertPaymentPort(provider);
-  }
-
-  initiate(details) {
-    return this.provider.initiate(details);
-  }
-
-  verify(reference) {
-    return this.provider.verify(reference);
-  }
-}
-
-export const paymentAdapter = new PaymentAdapter(new MockPaymentProvider());
