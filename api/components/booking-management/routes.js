@@ -154,5 +154,28 @@ router.patch('/api/bookings/:id/cancel', authenticate, allow('CUSTOMER'), asyncR
 }));
 
 router.get('/api/customer/dashboard', authenticate, allow('CUSTOMER'), asyncRoute(async (req, res) => {
+  const [counts, bookings, application] = await Promise.all([
+    repository.query(
+      `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE status='CONFIRMED' AND check_out >= CURRENT_DATE)::int AS upcoming,
+         count(*) FILTER (WHERE status='CONFIRMED')::int AS confirmed
+       FROM bookings WHERE customer_id=$1`,
+      [req.user.sub]
+    ),
+    repository.query(
+      `SELECT b.*,h.name AS hotel_name,h.city,rt.name AS room_type,r.room_number
+       FROM bookings b JOIN rooms r ON r.id=b.room_id JOIN hotels h ON h.id=r.hotel_id
+       JOIN room_types rt ON rt.id=r.room_type_id
+       WHERE b.customer_id=$1 ORDER BY b.created_at DESC LIMIT 10`,
+      [req.user.sub]
+    ),
+    repository.query(
+      `SELECT id,name,city,country,status,rejection_reason,created_at,reviewed_at
+       FROM hotels WHERE applicant_id=$1 ORDER BY created_at DESC LIMIT 1`,
+      [req.user.sub]
+    )
+  ]);
+  res.json({ stats: counts.rows[0], bookings: bookings.rows, hotelApplication: application.rows[0] || null });
+}));
 
 export default router;
