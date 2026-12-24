@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: grandstay
+      POSTGRES_USER: grandstay
+      POSTGRES_PASSWORD: grandstay
+    ports:
+      - "5432:5432"
+    volumes:
+      - grandstay-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grandstay -d grandstay"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    build: .
+    image: grandstay-api
+    environment:
+      DATABASE_URL: postgres://grandstay:grandstay@db:5432/grandstay
+      JWT_SECRET: ${JWT_SECRET:-development-only-change-me}
+      PORT: 4000
+      CLIENT_ORIGIN: http://localhost:8080
+      MOCK_PAYMENT_RESULT: ${MOCK_PAYMENT_RESULT:-success}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      CHAPA_MODE: ${CHAPA_MODE:-test}
+      CHAPA_SECRET_KEY: ${CHAPA_SECRET_KEY:-}
+      CHAPA_WEBHOOK_SECRET: ${CHAPA_WEBHOOK_SECRET:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      INITIAL_ADMIN_NAME: ${INITIAL_ADMIN_NAME:-GrandStay Administrator}
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    image: grandstay-web
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  grandstay-db:
