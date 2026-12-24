@@ -80,5 +80,35 @@ router.post('/api/bookings', authenticate, allow('CUSTOMER'), asyncRoute(async (
   }
 }));
 
+router.get('/api/bookings/my', authenticate, allow('CUSTOMER'), asyncRoute(async (req, res) => {
+  const { rows } = await repository.query(
+    `SELECT b.*,h.name AS hotel_name,h.city,rt.name AS room_type,r.room_number
+     FROM bookings b JOIN rooms r ON r.id=b.room_id JOIN hotels h ON h.id=r.hotel_id
+     JOIN room_types rt ON rt.id=r.room_type_id WHERE b.customer_id=$1 ORDER BY b.created_at DESC`,
+    [req.user.sub]
+  );
+  res.json({ bookings: rows });
+}));
+
+router.get('/api/bookings/:id', authenticate, asyncRoute(async (req, res) => {
+  const result = await repository.query(
+    `SELECT b.*,h.name AS hotel_name,h.city,h.address,rt.name AS room_type,r.room_number,u.name AS customer_name,u.email AS customer_email,h.manager_id
+     FROM bookings b JOIN rooms r ON r.id=b.room_id JOIN hotels h ON h.id=r.hotel_id
+     JOIN room_types rt ON rt.id=r.room_type_id JOIN users u ON u.id=b.customer_id WHERE b.id=$1`,
+    [req.params.id]
+  );
+  const booking = result.rows[0];
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (req.user.role === 'CUSTOMER' && String(booking.customer_id) !== String(req.user.sub)) return res.status(404).json({ error: 'Booking not found' });
+  if (req.user.role === 'HOTEL_MANAGER' && String(booking.manager_id) !== String(req.user.sub)) return res.status(404).json({ error: 'Booking not found' });
+  if (!['CUSTOMER', 'HOTEL_MANAGER', 'ADMIN'].includes(req.user.role)) return res.status(403).json({ error: 'Not authorized' });
+  delete booking.manager_id;
+  res.json({ booking });
+}));
+
+router.patch('/api/bookings/:id/cancel', authenticate, allow('CUSTOMER'), asyncRoute(async (req, res) => {
+  const client = await repository.connect();
+  try {
+    await client.query('BEGIN');
 
 export default router;
