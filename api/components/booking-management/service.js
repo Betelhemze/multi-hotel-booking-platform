@@ -11,3 +11,10 @@ export function validateStay({ checkIn, checkOut, guests, capacity }, today = ne
   if (!Number.isInteger(Number(guests)) || Number(guests) < 1 || Number(guests) > Number(capacity)) return `Guest count must be between 1 and ${capacity}`;
   return null;
 }
+
+export function canCancelBooking(booking, today = new Date().toISOString().slice(0, 10)) {
+  const checkIn = booking.check_in instanceof Date
+    ? booking.check_in.toISOString().slice(0, 10)
+    : String(booking.check_in).slice(0, 10);
+  return booking.status === 'CONFIRMED' && checkIn > today;
+}
