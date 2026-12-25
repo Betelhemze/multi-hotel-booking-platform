@@ -81,6 +81,25 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
       `INSERT INTO users (name, email, password_hash, role)
        VALUES ('Preserved Legacy User', 'preserved@grandstay.test', 'test-hash', 'CUSTOMER')`
     );
+    await baselinePool.query(
+      `WITH hotel AS (
+         INSERT INTO hotels (name,city) VALUES ('Legacy Refund Hotel','Legacy City') RETURNING id
+       ), room_type AS (
+         INSERT INTO room_types (hotel_id,name,capacity,price)
+         SELECT id,'Legacy Room',1,10 FROM hotel RETURNING id,hotel_id
+       ), room AS (
+         INSERT INTO rooms (hotel_id,room_type_id,room_number)
+         SELECT hotel_id,id,'Legacy-1' FROM room_type RETURNING id
+       ), booking AS (
+         INSERT INTO bookings (reference,customer_id,room_id,check_in,check_out,guests,total,status)
+         SELECT 'LEGACY-CANCELLED-PAID',
+           (SELECT id FROM users WHERE email='preserved@grandstay.test'),
+           id,CURRENT_DATE + 1,CURRENT_DATE + 2,1,10,'CANCELLED'
+         FROM room RETURNING id
+       )
+       INSERT INTO payments (booking_id,provider_reference,status,amount)
+       SELECT id,'LEGACY-CANCELLED-PAYMENT','SUCCEEDED',10 FROM booking`
+    );
 
     await runMigrations({ databasePool: baselinePool });
     const baselineRows = await baselinePool.query(
@@ -91,8 +110,13 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
     assert.deepEqual(baselineRows.rows[0].migrations, [
       '001_initial_schema.sql',
       '002_recent_activity_indexes.sql',
-      '003_secure_hotel_onboarding_admin.sql'
+      '003_secure_hotel_onboarding_admin.sql',
+      '004_payment_refund_required.sql'
     ]);
+    const legacyCancelledPayment = await baselinePool.query(
+      "SELECT status FROM payments WHERE provider_reference='LEGACY-CANCELLED-PAYMENT'"
+    );
+    assert.equal(legacyCancelledPayment.rows[0].status, 'REFUND_REQUIRED');
     await runMigrations({ databasePool: baselinePool });
     const rerunBaseline = await baselinePool.query(
       `SELECT count(*)::int AS preserved_users FROM users WHERE email='preserved@grandstay.test'`
@@ -107,7 +131,8 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.deepEqual(migrationRecords.rows.map((row) => row.filename), [
     '001_initial_schema.sql',
     '002_recent_activity_indexes.sql',
-    '003_secure_hotel_onboarding_admin.sql'
+    '003_secure_hotel_onboarding_admin.sql',
+    '004_payment_refund_required.sql'
   ]);
 
   await runMigrations();
@@ -123,13 +148,13 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
       }
     }
     await writeFile(
-      path.join(temporaryMigrations, '004_test_failure.sql'),
+      path.join(temporaryMigrations, '005_test_failure.sql'),
       'CREATE TABLE migration_rollback_probe (id integer); SELECT 1 / 0;'
     );
 
     await assert.rejects(
       runMigrations({ databasePool: pool, directory: temporaryMigrations }),
-      /004_test_failure\.sql failed and was rolled back/
+      /005_test_failure\.sql failed and was rolled back/
     );
     const rollbackResult = await pool.query(
       `SELECT to_regclass('public.migration_rollback_probe') AS probe,
@@ -242,6 +267,22 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   const managerToken = managerRegistration.data.token;
   const customerToken = customerRegistration.data.token;
 
+  assert.equal((await request('/hotels/not-a-number')).status, 400);
+  assert.equal((await request('/hotels/9223372036854775808')).status, 400);
+  assert.equal((await request('/hotels/9223372036854775807')).status, 404);
+  assert.equal((await request('/notifications/not-a-number/read', { token: customerToken, method: 'PATCH' })).status, 400);
+  assert.equal((await request('/admin/users/not-a-number', { token: adminToken })).status, 400);
+  assert.equal((await request('/payments/not-a-number/verify', { token: customerToken, method: 'POST' })).status, 400);
+  assert.equal((await request('/admin/bookings?hotelId=9223372036854775808', { token: adminToken })).status, 400);
+  assert.equal((await request('/rooms/availability?hotelId=bad&checkIn=2027-03-10&checkOut=2027-03-11', { token: customerToken })).status, 400);
+  assert.equal((await request('/bookings', {
+    method: 'POST', token: customerToken,
+    body: { roomId: 'not-a-number', checkIn: '2027-03-10', checkOut: '2027-03-11', guests: 1 }
+  })).status, 400);
+  assert.equal((await request('/payments', {
+    method: 'POST', token: customerToken, body: { bookingId: 'not-a-number' }
+  })).status, 400);
+
   const managerAccessBeforeApproval = await request('/rooms/mine', { token: managerToken });
   assert.equal(managerAccessBeforeApproval.status, 403);
   const submitted = await request('/hotels/applications', {
@@ -343,6 +384,30 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.equal(booking.status, 201);
   assert.equal(Number(booking.data.booking.total), 550);
 
+  const searchDates = `/hotels?checkIn=${firstNight}&checkOut=${dateOffset(10)}&guests=2`;
+  const partialAvailability = await request(searchDates);
+  assert.equal(partialAvailability.status, 200);
+  assert.ok(partialAvailability.data.hotels.some((hotel) => String(hotel.id) === String(hotelId)));
+
+  for (const unavailableRoom of [blockedRoom, rooms[2]]) {
+    const blocked = await request(`/rooms/${unavailableRoom.room_id}/availability`, {
+      method: 'PATCH',
+      token: managerToken,
+      body: { date: secondNight, isAvailable: false }
+    });
+    assert.equal(blocked.status, 200);
+  }
+  const noAvailability = await request(searchDates);
+  assert.equal(noAvailability.status, 200);
+  assert.ok(!noAvailability.data.hotels.some((hotel) => String(hotel.id) === String(hotelId)));
+  const reopenRoom = await request(`/rooms/${rooms[2].room_id}/availability`, {
+    method: 'PATCH',
+    token: managerToken,
+    body: { date: secondNight, isAvailable: true }
+  });
+  assert.equal(reopenRoom.status, 200);
+  assert.ok((await request(searchDates)).data.hotels.some((hotel) => String(hotel.id) === String(hotelId)));
+
   const detail = await request(`/bookings/${booking.data.booking.id}`, { token: customerToken });
   assert.equal(detail.status, 200);
   assert.equal(detail.data.booking.hotel_name, submitted.data.application.name);
@@ -361,11 +426,96 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   const unsafeDelete = await request(`/room-types/${roomTypeId}`, { method: 'DELETE', token: managerToken });
   assert.equal(unsafeDelete.status, 409);
 
+  const paymentStarted = await request('/payments', {
+    method: 'POST',
+    token: customerToken,
+    body: { bookingId: booking.data.booking.id }
+  });
+  assert.equal(paymentStarted.status, 201);
+  const paymentCompleted = await request(`/payments/${paymentStarted.data.payment.id}/verify`, {
+    method: 'POST',
+    token: customerToken
+  });
+  assert.equal(paymentCompleted.status, 200);
+  assert.equal(paymentCompleted.data.payment.status, 'SUCCEEDED');
+  for (const availableRoom of [blockedRoom, rooms[2]]) {
+    const reopened = await request(`/rooms/${availableRoom.room_id}/availability`, {
+      method: 'PATCH',
+      token: managerToken,
+      body: { date: secondNight, isAvailable: true }
+    });
+    assert.equal(reopened.status, 200);
+  }
+  const confirmedAvailability = await request(`/rooms/availability?hotelId=${hotelId}&checkIn=${firstNight}&checkOut=${dateOffset(10)}&guests=2`);
+  assert.equal(confirmedAvailability.status, 200);
+  assert.ok(!confirmedAvailability.data.rooms.some((available) => String(available.room_id) === String(room.room_id)));
+  assert.ok(confirmedAvailability.data.rooms.some((available) => String(available.room_id) === String(blockedRoom.room_id)));
+  assert.equal((await request('/dashboard', { token: managerToken })).data.stats.revenue, '550.00');
+
+  const paidCancellation = await request(`/bookings/${booking.data.booking.id}/cancel`, {
+    method: 'PATCH',
+    token: customerToken
+  });
+  assert.equal(paidCancellation.status, 200);
+  const availabilityAfterCancel = await request(`/rooms/availability?hotelId=${hotelId}&checkIn=${firstNight}&checkOut=${dateOffset(10)}&guests=2`);
+  assert.ok(availabilityAfterCancel.data.rooms.some((available) => String(available.room_id) === String(room.room_id)));
+  const cancelledPayment = await pool.query('SELECT status,provider_reference FROM payments WHERE id=$1', [paymentStarted.data.payment.id]);
+  assert.equal(cancelledPayment.rows[0].status, 'REFUND_REQUIRED');
+  assert.equal(cancelledPayment.rows[0].provider_reference, paymentStarted.data.payment.provider_reference);
+  const managerRevenueAfterCancel = await request('/dashboard', { token: managerToken });
+  assert.equal(managerRevenueAfterCancel.data.stats.revenue, '0');
+  const adminDashboardAfterCancel = await request('/dashboard', { token: adminToken });
+  assert.ok(Number(adminDashboardAfterCancel.data.paymentSummary.refund_required_amount) >= 550);
+  const hotelReport = await request('/admin/reports', { token: adminToken });
+  assert.equal(Number(hotelReport.data.hotelPerformance.find((hotel) => String(hotel.id) === String(hotelId)).revenue), 0);
+
+  const pendingBooking = await request('/bookings', {
+    method: 'POST',
+    token: customerToken,
+    body: { roomId: rooms[2].room_id, checkIn: dateOffset(15), checkOut: dateOffset(16), guests: 2 }
+  });
+  assert.equal(pendingBooking.status, 201);
+  const pendingPayment = await request('/payments', {
+    method: 'POST',
+    token: customerToken,
+    body: { bookingId: pendingBooking.data.booking.id }
+  });
+  assert.equal(pendingPayment.status, 201);
+  const pendingCancellation = await request(`/bookings/${pendingBooking.data.booking.id}/cancel`, {
+    method: 'PATCH',
+    token: customerToken
+  });
+  assert.equal(pendingCancellation.status, 200);
+  const preservedPendingPayment = await pool.query('SELECT status FROM payments WHERE id=$1', [pendingPayment.data.payment.id]);
+  assert.equal(preservedPendingPayment.rows[0].status, 'PENDING');
+
+  const failedBooking = await request('/bookings', {
+    method: 'POST',
+    token: customerToken,
+    body: { roomId: rooms[2].room_id, checkIn: dateOffset(18), checkOut: dateOffset(19), guests: 2 }
+  });
+  assert.equal(failedBooking.status, 201);
+  const failedPayment = await request('/payments', {
+    method: 'POST',
+    token: customerToken,
+    body: { bookingId: failedBooking.data.booking.id }
+  });
+  assert.equal(failedPayment.status, 201);
+  await pool.query("UPDATE payments SET status='FAILED' WHERE id=$1", [failedPayment.data.payment.id]);
+  await pool.query("UPDATE bookings SET status='EXPIRED' WHERE id=$1", [failedBooking.data.booking.id]);
+  const failedCancellation = await request(`/bookings/${failedBooking.data.booking.id}/cancel`, {
+    method: 'PATCH',
+    token: customerToken
+  });
+  assert.equal(failedCancellation.status, 400);
+  const failedPaymentState = await pool.query('SELECT status FROM payments WHERE id=$1', [failedPayment.data.payment.id]);
+  assert.equal(failedPaymentState.rows[0].status, 'FAILED');
+
   const adminHotel = await request(`/admin/hotels/${hotelId}`, { token: adminToken });
   assert.equal(adminHotel.status, 200);
   const adminUser = await request(`/admin/users/${customerId}`, { token: adminToken });
   assert.equal(adminUser.status, 200);
-  const adminBookings = await request(`/admin/bookings?search=${encodeURIComponent(booking.data.booking.reference)}&status=PENDING`, { token: adminToken });
+  const adminBookings = await request(`/admin/bookings?search=${encodeURIComponent(booking.data.booking.reference)}&status=CANCELLED&paymentStatus=REFUND_REQUIRED`, { token: adminToken });
   assert.equal(adminBookings.status, 200);
   assert.equal(adminBookings.data.bookings.length, 1);
   const dateFilteredBookings = await request(`/admin/bookings?from=${firstNight}&to=${firstNight}`, { token: adminToken });

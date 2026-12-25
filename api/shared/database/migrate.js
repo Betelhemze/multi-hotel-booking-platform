@@ -35,7 +35,7 @@ const requiredConstraints = {
   rooms: ['rooms_pkey', 'rooms_hotel_id_room_number_key', 'rooms_hotel_id_fkey', 'rooms_room_type_id_fkey', 'rooms_hotel_room_type_fk'],
   room_availability: ['room_availability_pkey', 'room_availability_room_id_fkey', 'room_availability_price_override_check'],
   bookings: ['bookings_pkey', 'bookings_reference_key', 'bookings_customer_id_fkey', 'bookings_room_id_fkey', 'bookings_guests_check', 'bookings_total_check', 'bookings_status_check', 'bookings_check', 'bookings_no_overlap'],
-  payments: ['payments_pkey', 'payments_booking_id_fkey', 'payments_provider_reference_key'],
+  payments: ['payments_pkey', 'payments_booking_id_fkey', 'payments_provider_reference_key', 'payments_status_check'],
   notifications: ['notifications_pkey', 'notifications_user_id_fkey'],
   audit_logs: ['audit_logs_pkey', 'audit_logs_actor_id_fkey']
 };

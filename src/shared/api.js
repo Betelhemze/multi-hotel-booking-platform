@@ -1,6 +1,8 @@
+const apiOrigin = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
 export async function api(path, options = {}) {
   const token = localStorage.getItem('grandstay-token');
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(`${apiOrigin}/api${path}`, {
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
