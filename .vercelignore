@@ -1,0 +1,6 @@
+/api/
+/Dockerfile
+/docker-compose.yml
+/docker-compose.integration.yml
+/scripts/
+/web/
