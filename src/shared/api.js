@@ -17,7 +17,7 @@ export async function api(path, options = {}) {
 }
 
 export function money(value) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number(value || 0));
+  return new Intl.NumberFormat('en-ET', { style: 'currency', currency: 'ETB', maximumFractionDigits: 2 }).format(Number(value || 0));
 }
 
 export function datesLabel(from, to) {

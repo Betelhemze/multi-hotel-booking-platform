@@ -26,6 +26,7 @@ flowchart LR
   postgres[(PostgreSQL)]
   port[Payment provider port]
   mock[Mock provider]
+  chapa[Chapa API v2 Hosted Checkout]
 
   guest -->|HTTPS / browser navigation| browser
   browser -->|JSON over same-origin /api<br/>Bearer JWT| nginx
@@ -48,6 +49,7 @@ flowchart LR
   repositories -->|node-postgres pool / SQL| postgres
   payments --> port
   port --> mock
+  port --> chapa
   bookings -->|awaited in-process events| notifications
   payments -->|awaited in-process events| notifications
   hotels -->|awaited in-process events| notifications
@@ -57,10 +59,10 @@ flowchart LR
 
 1. React portal pages call the shared `src/shared/api.js` helper. It sends JSON to `/api`, attaching the signed-in user's bearer token when present.
 2. The web container's Nginx configuration forwards `/api` to Express. Vite uses the same API prefix during local development.
-3. `api/server.js` installs CORS/JSON middleware, documents the API, mounts each component router, and initializes the database. It owns process startup and the API/SPA fallback only.
+3. `api/server.js` installs CORS, preserves raw webhook bytes before JSON parsing, documents the API, mounts each component router, and initializes the database. It owns process startup and the API/SPA fallback only.
 4. Each component router authenticates/authorizes the request, runs its controller workflow and service rules, then uses its own repository adapter. All adapters share the same `api/shared/database/pool.js` pool.
 5. Booking creation validates the stay and room capacity, locks the room in a PostgreSQL transaction, expires stale pending holds, checks per-date blocks and booking overlaps, computes the nightly total, and inserts the reservation. A GiST exclusion constraint remains the final protection against overlapping pending/confirmed reservations.
-6. Payment verification is performed by `PaymentAdapter` through the `PaymentPort` contract. The client does not decide whether the provider succeeded.
+6. Payment initiation, cancellation, and verification run through `PaymentAdapter` and the `PaymentPort` contract. In Chapa mode, the API derives amount and customer details from PostgreSQL, redirects to Hosted Checkout, and verifies provider responses/webhooks before confirming a booking. The client does not decide whether the provider succeeded.
 7. Booking, payment, cancellation, and hotel-review workflows publish awaited application events. Notification Management writes notifications and audit rows with the originating transaction client when one is supplied. The event bus is in-process and is not a durable queue.
 
 ## Component and folder map
@@ -91,7 +93,7 @@ Within each backend component, `routes.js` contains Express routes and their req
 - Component to component: direct JavaScript imports for shared domain rules, plus awaited in-process events for notification/audit reactions. No RPC or broker is used.
 - Component to persistence: parameterized SQL through component repository adapters and one shared `pg.Pool`.
 - Database invariants: manager/hotel ownership constraints, room/type ownership, booking exclusion constraints, and transactions supplement route-level validation.
-- Payment provider: internal async JavaScript port; current mock implementation is server-configured and never collects card data.
+- Payment provider: internal async JavaScript port; supports the server-configured mock adapter and Chapa API v2 Hosted Checkout.
 - Integration testing: the PowerShell runner creates a random Compose project and a new, isolated test volume, runs seed/API/browser-proxy checks, and removes only that temporary project and volume.
 
 ## Known boundaries

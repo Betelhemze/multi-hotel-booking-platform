@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from './shared/database/pool.js';
 import { runMigrations } from './shared/database/migrate.js';
-import { assertPaymentProviderImplemented, loadPaymentConfiguration } from './shared/config/payment.js';
+import { loadPaymentConfiguration } from './shared/config/payment.js';
 import { asyncRoute } from './shared/http.js';
 import './components/notification-management/service.js';
 import authentication from './components/authentication/index.js';
@@ -19,12 +19,12 @@ import reportingAnalytics from './components/reporting-analytics/index.js';
 
 if (!process.env.JWT_SECRET) throw new Error('Set JWT_SECRET before starting the API');
 const paymentConfiguration = loadPaymentConfiguration();
-assertPaymentProviderImplemented(paymentConfiguration);
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
 const clientOrigin = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 app.use(cors({ origin: clientOrigin.split(',').map((value) => value.trim()) }));
+app.use('/api/payments/chapa/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
@@ -46,7 +46,8 @@ app.get('/api/openapi.json', (_req, res) => res.json({
     ['/room-types/{id}', ['patch', 'delete']], ['/room-types/{id}/rooms', ['post']],
     ['/rooms/mine', ['get']], ['/rooms/{id}', ['patch']], ['/rooms/{id}/availability', ['patch']],
     ['/bookings', ['post']], ['/bookings/my', ['get']], ['/bookings/{id}', ['get']], ['/bookings/{id}/cancel', ['patch']],
-    ['/payments', ['post']], ['/payments/{id}/verify', ['post']],
+    ['/payments', ['post']], ['/payments/{id}/verify', ['post']], ['/payments/{id}/cancel', ['post']],
+    ['/payments/chapa/webhook', ['post']],
     ['/notifications', ['get']], ['/notifications/{id}/read', ['patch']],
     ['/dashboard', ['get']], ['/customer/dashboard', ['get']], ['/admin/hotels', ['get']], ['/admin/hotels/{id}', ['get']], ['/admin/users', ['get']],
     ['/admin/users/{id}', ['get']], ['/admin/settings', ['get']],
@@ -76,7 +77,8 @@ app.use((_req, res) => res.status(404).json({ error: 'Route not found' }));
 
 app.use((error, _req, res, _next) => {
   console.error(error);
-  res.status(500).json({ error: 'An unexpected server error occurred' });
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
+  res.status(status).json({ error: status === 500 ? 'An unexpected server error occurred' : 'Invalid request' });
 });
 
 await runMigrations();

@@ -61,6 +61,8 @@ function App() {
         <Route path="/hotels" element={<HotelsPage />} />
         <Route path="/hotels/:id" element={<HotelPage />} />
         <Route path="/payment/:bookingId" element={<PaymentPage />} />
+        <Route path="/payment/:bookingId/return" element={<PaymentReturnPage />} />
+        <Route path="/payment/:bookingId/cancelled" element={<PaymentReturnPage />} />
         <Route path="/confirmation/:bookingId" element={<ConfirmationPage />} />
         <Route path="/login" element={<AuthPage />} />
         <Route path="/register" element={<AuthPage register />} />
@@ -396,6 +398,7 @@ function PaymentPage() {
   const { bookingId } = useParams();
   const [booking, setBooking] = useState(null);
   const [payment, setPayment] = useState(null);
+  const [provider, setProvider] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
@@ -406,25 +409,91 @@ function PaymentPage() {
     try {
       const started = payment ? { payment } : await api('/payments', { method: 'POST', body: { bookingId: Number(bookingId) } });
       setPayment(started.payment);
+      setProvider(started.provider || started.payment.provider || '');
+      if (started.checkoutUrl) {
+        window.location.assign(started.checkoutUrl);
+        return;
+      }
       const result = await api(`/payments/${started.payment.id}/verify`, { method: 'POST', body: {} });
       if (result.booking.status === 'CONFIRMED') navigate(`/confirmation/${bookingId}`);
       else {
         setBooking(result.booking);
         setPayment(result.payment);
-        setError('The mock provider declined this payment. The reservation has been released; please try again with new dates.');
+        setError(result.payment.status === 'PENDING'
+          ? 'Your payment is still processing. Check its status again shortly.'
+          : `Payment ${String(result.payment.status || 'failed').toLowerCase()}. The reservation may have been released; please check your bookings.`);
       }
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   if (!booking && !error) return <Loading />;
+  const chapaEnabled = provider === 'Chapa';
   return <main className="section-wrap checkout-page">
     <div className="breadcrumb"><Link to="/">Home</Link><span>/</span><Link to="/hotels">Explore</Link><span>/</span><span>Secure checkout</span></div>
-    <div className="checkout-heading"><span className="eyebrow">THE LAST LITTLE STEP</span><h1>Confirm your stay</h1><p>Payment is simulated securely for this project demonstration.</p></div>
+    <div className="checkout-heading"><span className="eyebrow">THE LAST LITTLE STEP</span><h1>Confirm your stay</h1><p>Payments are securely processed by our configured provider.</p></div>
     {error && <ErrorNotice message={error} />}
     {booking && <div className="checkout-grid">
-      <section className="checkout-card payment-card"><span className="step-label"><span>1</span> Payment method</span><h2>Mock payment</h2><p>This demo uses GrandStay's provider adapter. No card information is collected or stored.</p><div className="mock-payment"><span className="payment-brand"><CreditCard size={22} /></span><div><strong>GrandStay test checkout</strong><small>Sandbox · No real money will be charged</small></div><Check className="payment-check" size={18} /></div><div className="secure-note"><ShieldCheck size={17} /><span>Payment status is verified by the server before your booking is confirmed.</span></div><button className="button button-primary button-full" disabled={busy || booking.status !== 'PENDING'} onClick={pay}>{busy ? 'Verifying securely…' : booking.status === 'CONFIRMED' ? 'Already confirmed' : `Pay ${money(booking.total)}`} <ArrowRight size={17} /></button><p className="fine-print">By continuing, you agree to our booking terms. This is a simulated transaction.</p></section>
+      <section className="checkout-card payment-card"><span className="step-label"><span>1</span> Payment method</span><h2>{chapaEnabled ? 'Chapa hosted checkout' : 'Secure checkout'}</h2><p>{chapaEnabled ? 'You will complete payment on Chapa’s secure hosted checkout.' : 'This demo uses GrandStay’s simulated payment provider; no real money is processed.'}</p><div className="mock-payment"><span className="payment-brand"><CreditCard size={22} /></span><div><strong>{chapaEnabled ? 'Chapa · ETB' : 'GrandStay demo checkout'}</strong><small>{chapaEnabled ? 'Secure hosted checkout' : 'Sandbox · No real money will be charged'}</small></div><Check className="payment-check" size={18} /></div><div className="secure-note"><ShieldCheck size={17} /><span>Payment status is verified by the server before your booking is confirmed.</span></div><button className="button button-primary button-full" disabled={busy || booking.status !== 'PENDING'} onClick={pay}>{busy ? 'Starting secure checkout…' : booking.status === 'CONFIRMED' ? 'Already confirmed' : `Pay ${money(booking.total)}`} <ArrowRight size={17} /></button><p className="fine-print">Your reservation amount is taken from the booking record and charged in ETB.</p></section>
       <aside className="checkout-card summary-card"><span className="eyebrow">YOUR STAY</span><h2>{booking.hotel_name}</h2><p><MapPin size={15} /> {booking.city}</p><div className="summary-line"><span>Dates</span><strong>{datesLabel(booking.check_in?.slice(0, 10), booking.check_out?.slice(0, 10))}</strong></div><div className="summary-line"><span>Room</span><strong>{booking.room_type}</strong></div><div className="summary-line"><span>Guests</span><strong>{booking.guests}</strong></div><div className="summary-line total-line"><span>Total</span><strong>{money(booking.total)}</strong></div><span className="booking-reference">Reference · {booking.reference}</span></aside>
     </div>}
   </main>;
+}
+
+function PaymentReturnPage() {
+  const { bookingId } = useParams();
+  const [searchParams] = useSearchParams();
+  const paymentId = searchParams.get('paymentId');
+  const [payment, setPayment] = useState(null);
+  const [booking, setBooking] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  async function checkPayment() {
+    if (!paymentId) {
+      setError('Payment reference is missing. Check your bookings for the current status.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const result = await api(`/payments/${paymentId}/verify`, { method: 'POST', body: {} });
+      setPayment(result.payment);
+      setBooking(result.booking);
+    } catch (checkError) {
+      setError(checkError.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void checkPayment(); }, [paymentId]);
+
+  if (loading) return <Loading />;
+  const status = payment?.status;
+  const cancelled = status === 'CANCELLED';
+  const succeeded = status === 'SUCCEEDED' || booking?.status === 'CONFIRMED';
+  return <main className="confirmation-page"><div className="confirmation-card">
+    <div className="success-mark">{succeeded ? <Check size={28} /> : <CreditCard size={26} />}</div>
+    <span className="eyebrow">PAYMENT STATUS</span>
+    <h1>{succeeded ? 'Your stay is booked.' : cancelled ? 'Payment cancelled' : status === 'PENDING' ? 'Payment is processing' : 'Payment not completed'}</h1>
+    <p>{succeeded
+      ? 'Chapa verified your payment and your reservation is confirmed.'
+      : cancelled
+        ? 'Chapa reports that this payment was cancelled. You have not been charged for this attempt.'
+        : status === 'PENDING'
+          ? 'We have not received final confirmation yet. You can check again in a moment.'
+          : error || 'The provider did not confirm this payment. Check your bookings before starting another attempt.'}</p>
+    {payment && <div className="confirmation-details"><div><span>Payment status</span><strong>{payment.status}</strong></div><div><span>Amount</span><strong>{money(payment.amount)}</strong></div><div><span>Booking</span><strong className="mono">{bookingId}</strong></div></div>}
+    {error && !payment && <ErrorNotice message={error} />}
+    <div className="confirmation-actions">
+      {succeeded
+        ? <Link className="button button-primary" to={`/confirmation/${bookingId}`}>View confirmation <ArrowRight size={16} /></Link>
+        : status === 'PENDING'
+          ? <button className="button button-primary" onClick={() => void checkPayment()}>Check status again</button>
+          : <Link className="button button-primary" to="/bookings">View my bookings <ArrowRight size={16} /></Link>}
+      <Link className="text-button" to="/hotels">Return to stays</Link>
+    </div>
+  </div></main>;
 }
 
 function ConfirmationPage() {
@@ -706,7 +775,7 @@ function PlatformBookings({ hotels }) {
     return () => { active = false; };
   }, [search, status, hotelId, paymentStatus, from, to]);
   return <section className="portal-card"><div className="portal-card-heading"><div><span className="eyebrow">PLATFORM ACTIVITY</span><h2>All bookings</h2></div><ExportButton rows={bookings} filename="grandstay-platform-bookings.csv" /></div>
-    <div className="filter-selects admin-filters"><label>Search<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Reference, guest, hotel" /></label><label>Booking status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{['PENDING','CONFIRMED','CANCELLED','EXPIRED'].map((value) => <option key={value}>{value}</option>)}</select></label><label>Hotel<select value={hotelId} onChange={(event) => setHotelId(event.target.value)}><option value="">All hotels</option>{hotels.map((hotel) => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></label><label>Payment status<select value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)}><option value="">All payments</option>{['UNPAID','PENDING','SUCCEEDED','FAILED','REFUNDED','REFUND_REQUIRED'].map((value) => <option key={value}>{value}</option>)}</select></label><label>Check-in from<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>Check-in to<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label></div>
+    <div className="filter-selects admin-filters"><label>Search<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Reference, guest, hotel" /></label><label>Booking status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{['PENDING','CONFIRMED','CANCELLED','EXPIRED'].map((value) => <option key={value}>{value}</option>)}</select></label><label>Hotel<select value={hotelId} onChange={(event) => setHotelId(event.target.value)}><option value="">All hotels</option>{hotels.map((hotel) => <option key={hotel.id} value={hotel.id}>{hotel.name}</option>)}</select></label><label>Payment status<select value={paymentStatus} onChange={(event) => setPaymentStatus(event.target.value)}><option value="">All payments</option>{['UNPAID','PENDING','SUCCEEDED','FAILED','CANCELLED','INCOMPLETE','BLOCKED','REFUNDED','REFUND_REQUIRED'].map((value) => <option key={value}>{value}</option>)}</select></label><label>Check-in from<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>Check-in to<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label></div>
     {error && <ErrorNotice message={error} />}{loading ? <Loading /> : !bookings.length ? <p className="empty-inline">No bookings match the selected filters.</p> : <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Guest</th><th>Hotel / room</th><th>Dates</th><th>Total</th><th>Booking</th><th>Payment</th></tr></thead><tbody>{bookings.map((item) => <tr key={item.id}><td className="mono">{item.reference}</td><td>{item.customer_name}<small className="table-sub">{item.customer_email}</small></td><td>{item.hotel_name}<small className="table-sub">{item.room_type} · {item.room_number}</small></td><td>{datesLabel(item.check_in?.slice(0, 10), item.check_out?.slice(0, 10))}</td><td>{money(item.total)}</td><td><span className={`status-badge status-${item.status.toLowerCase()}`}>{item.status}</span></td><td>{item.payment_status}</td></tr>)}</tbody></table></div>}</section>;
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
-import { api, dateOffset } from '../../shared/api.js';
+import { api, dateOffset, money } from '../../shared/api.js';
 import { ErrorNotice } from '../../shared/PageFeedback.jsx';
 
 function plusDays(date, days) {
@@ -92,7 +92,7 @@ export default function RoomCalendar() {
             date,
             isAvailable: day.is_available,
             priceOverride: day.price_override == null ? '' : String(day.price_override)
-          })}>{booked ? 'Booked' : day.is_available ? `$${Number(day.price).toFixed(0)}` : 'Blocked'}</button></td>;
+          })}>{booked ? 'Booked' : day.is_available ? money(day.price) : 'Blocked'}</button></td>;
         })}</tr>)}</tbody></table></div>}
   </section>;
 }

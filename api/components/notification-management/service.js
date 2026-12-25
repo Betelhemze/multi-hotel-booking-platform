@@ -24,7 +24,7 @@ function databaseFor(context) {
 
 subscribe(ApplicationEvent.BOOKING_CREATED, async (event, context) => {
   const database = databaseFor(context);
-  await notify(database, event.customerId, 'Reservation started', `Complete the mock payment for ${event.reference} within 10 minutes.`, `booking-created:${event.bookingId}:customer`);
+  await notify(database, event.customerId, 'Reservation started', `Complete payment for ${event.reference} within 10 minutes.`, `booking-created:${event.bookingId}:customer`);
   await notify(database, event.managerId, 'New reservation request', `${event.reference} is awaiting payment.`, `booking-created:${event.bookingId}:manager`);
   await audit(database, event.actorId, 'CREATED', 'BOOKING', event.bookingId, {}, `booking-created:${event.bookingId}:audit`);
 });

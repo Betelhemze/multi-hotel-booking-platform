@@ -39,7 +39,7 @@ Run `docker compose up --build -d`, then `docker compose exec api npm run db:see
 
 ## Render PostgreSQL deployment
 
-Create a Render PostgreSQL database and a Node web service for the API. Use the repository root as the service root, `npm ci` as the build command, and `npm start` as the start command. Set the web service's `DATABASE_URL` to the database's **Internal Database URL** when both services are in the same Render region; this keeps database traffic on Render's private network. Set `DATABASE_SSL=true` when the selected PostgreSQL endpoint requires TLS. The pool uses TLS with certificate verification disabled when that setting is enabled. Also configure a strong, private `JWT_SECRET`, let Render supply `PORT`, and set `CLIENT_ORIGIN` to the deployed Vercel origin (for example, `https://grandstay.example.com`). Multiple comma-separated browser origins are supported. Keep `PAYMENT_PROVIDER=mock` only for a non-production demo; the Chapa adapter and webhook are not implemented.
+Create a Render PostgreSQL database and a Node web service for the API. Use the repository root as the service root, `npm ci` as the build command, and `npm start` as the start command. Set the web service's `DATABASE_URL` to the database's **Internal Database URL** when both services are in the same Render region; this keeps database traffic on Render's private network. Set `DATABASE_SSL=true` when the selected PostgreSQL endpoint requires TLS. The pool uses TLS with certificate verification disabled when that setting is enabled. Also configure a strong, private `JWT_SECRET`, let Render supply `PORT`, and set `CLIENT_ORIGIN` to the deployed Vercel origin (for example, `https://grandstay.example.com`). Multiple comma-separated browser origins are supported. For test checkout, use `PAYMENT_PROVIDER=chapa` with the Chapa test credentials and `FRONTEND_URL` set to the HTTPS Vercel origin; see [Payment provider configuration](#payment-provider-configuration). Keep the Chapa secrets on Render, not Vercel.
 
 The API applies pending migrations before opening its HTTP listener. Migration 004 changes historical successful payments on already-cancelled bookings to `REFUND_REQUIRED` for manual follow-up; it does not claim that any refund has been issued. Configure `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` as private environment variables, then run `npm run db:admin` once from a Render one-off shell to provision the first administrator without inserting demo records. Re-run that command only when intentionally rotating the configured administrator credentials. Run `npm run db:migrate` manually when needed; never run the demo seed command in production. Do not put database credentials in source control. `.env` is ignored by Git; use Render's environment-variable settings for deployed secrets.
 
@@ -51,7 +51,7 @@ For local development, leave `VITE_API_URL` unset; Vite continues to proxy `/api
 
 ## Database change workflow
 
-Do not edit a migration after it has been applied anywhere. Add the next sequentially numbered SQL file under `api/migrations/` (for example, `005_add_booking_field.sql`), test it against a fresh isolated database and an existing-schema baseline, and deploy it with the application. The migration runner takes a PostgreSQL advisory lock, wraps each file and its history record in one transaction, and skips migrations already present in `schema_migrations`. Keep demo data changes in `api/seed.js`, not in migrations.
+Do not edit a migration after it has been applied anywhere. Add the next sequentially numbered SQL file under `api/migrations/` (for example, `006_add_booking_field.sql`), test it against a fresh isolated database and an existing-schema baseline, and deploy it with the application. The migration runner takes a PostgreSQL advisory lock, wraps each file and its history record in one transaction, and skips migrations already present in `schema_migrations`. Keep demo data changes in `api/seed.js`, not in migrations.
 
 ## Development-only demo accounts
 
@@ -67,29 +67,33 @@ The following development accounts use `GrandStay2026!`:
 
 Do not use these credentials, the integration-only administrator credentials, or the Compose database password outside local development. The mock payment provider never handles card details or real money. To demonstrate a failed payment, set `MOCK_PAYMENT_RESULT=failed` on the API server and restart it; payment verification is performed by the backend adapter.
 
-## Payment provider configuration (Chapa preparation)
+## Payment provider configuration
 
-The current payment workflow continues to use the existing mock adapter. Keep `PAYMENT_PROVIDER=mock` for the academic demonstration; no Chapa payment initialization, verification, or webhook handler has been implemented yet.
-
-Chapa API v2 test configuration is prepared through backend environment variables:
+The payment module supports the existing mock provider and Chapa API v2 Hosted Checkout. Room prices and booking totals are stored and displayed in ETB. Chapa expects amounts in integer cents, so a stored booking total of 125.50 ETB is initialized as 12550. The server loads the amount and customer details from PostgreSQL; it never accepts a price from the browser. Keep `PAYMENT_PROVIDER=mock` for local development, or choose `chapa` only when configured with Chapa **test-mode** credentials.
 
 | Variable | Purpose |
 | --- | --- |
-| `PAYMENT_PROVIDER` | `mock` (current working adapter) or `chapa` (reserved for the upcoming adapter). |
-| `CHAPA_MODE` | `test` or `live`; use `test` during development. |
-| `CHAPA_SECRET_KEY` | Chapa private API key, used only by the backend. |
-| `CHAPA_WEBHOOK_SECRET` | Secret used by the future backend webhook verification. |
-| `FRONTEND_URL` | Public frontend origin for future payment return URLs; defaults to `http://localhost:5173`. |
+| `PAYMENT_PROVIDER` | `mock` or `chapa`. Defaults to `mock`. |
+| `CHAPA_MODE` | `test` or `live`. Keep `test`; live payments have not been enabled. |
+| `CHAPA_SECRET_KEY` | Private Chapa API key; backend only. |
+| `CHAPA_WEBHOOK_SECRET` | HMAC-SHA256 signing secret configured for the Chapa webhook. |
+| `CHAPA_BASE_URL` | HTTPS API origin; defaults to `https://api.chapa.global`. The adapter appends `/v2`. |
+| `FRONTEND_URL` | Frontend origin used for the Chapa return URL. |
+| `CLIENT_ORIGIN` | Allowed frontend origin for API CORS; use the Vercel site URL on Render. |
 
-Copy the blank placeholders from `.env.example` into your local `.env`. For Chapa, obtain **test-mode** credentials from the Chapa Dashboard and set `PAYMENT_PROVIDER=chapa`, `CHAPA_MODE=test`, `CHAPA_SECRET_KEY`, and `CHAPA_WEBHOOK_SECRET`. The API validates these settings at startup, then deliberately stops with an explicit “adapter not implemented” error. This prevents Chapa selection from silently processing payments through the mock provider. Switch back to `PAYMENT_PROVIDER=mock` to keep the current app running. Tests need no real Chapa credentials. When using Docker Compose, set `FRONTEND_URL=http://localhost:8080`; the Vite development server uses `http://localhost:5173`.
+To enable test checkout locally, set `PAYMENT_PROVIDER=chapa`, `CHAPA_MODE=test`, `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`, and `CHAPA_BASE_URL=https://api.chapa.global` in the backend environment. Chapa requires an HTTPS return URL, so use a public HTTPS frontend origin (for example, the Vercel URL) for `FRONTEND_URL`, even when running the API locally. On Render, set both `FRONTEND_URL` and `CLIENT_ORIGIN` to `https://multi-hotel-booking-platform.vercel.app`; keep the API key and webhook secret in Render's private environment settings. Do not place them in Vercel variables, `VITE_` variables, frontend source, logs, or Git.
 
-Chapa's v2 Hosted Checkout API is documented at [Chapa API v2 Getting Started](https://docs.chapa.global/docs/v2/getting-started); the documented API base is `https://api.chapa.global/v2`. Keep both Chapa secrets server-side in `.env` or the hosting provider's secret environment settings. Never put them in React/Vite variables, frontend source, logs, or Git. Do not mix test and live keys. **Do not use live mode or live credentials for the academic demonstration.**
+Register this HTTPS URL in the Chapa dashboard, selecting the **Signature / x-chapa-signature** authentication method and using the same webhook secret as `CHAPA_WEBHOOK_SECRET`:
 
-The future webhook endpoint is expected to be `POST /api/payments/chapa/webhook`; it is not implemented and no fake endpoint is provided. Chapa webhook delivery requires a publicly reachable HTTPS URL. A localhost URL is not sufficient; local webhook testing will need an HTTPS tunnel or deployed HTTPS API once the real webhook integration is added.
+`https://multi-hotel-booking-platform.onrender.com/api/payments/chapa/webhook`
+
+The webhook handler authenticates the exact raw request bytes, verifies the payment with Chapa, checks the merchant reference, Chapa reference, ETB amount, and mode against the stored payment, then applies the result transactionally. The frontend returns to `/payment/:bookingId/return?paymentId=...` and asks the backend to verify; the return query itself is never considered payment proof. The cancellation page likewise displays only the backend-verified status. Chapa cancellations/failures release pending bookings; paid-booking refunds are not automated and remain `REFUND_REQUIRED` until an actual refund is confirmed.
+
+Tests use mock HTTP responses and do not need real Chapa credentials. Chapa v2 reference material: [Hosted Checkout](https://docs.chapa.global/docs/v2/integrations/accept-payment), [Verify Payments](https://docs.chapa.global/docs/v2/integrations/verify-payment), and [Webhook Overview](https://docs.chapa.global/docs/v2/integrations/webhooks).
 
 ## Included workflows
 
-- Browse approved hotels, filter by rating, nightly price, and facilities, check dates and room capacity, create a pending booking, and verify a server-side mock payment.
+- Browse approved hotels, filter by rating, nightly price, and facilities, check dates and room capacity, create a pending booking, and complete payment through the selected mock or Chapa provider.
 - Expire stale pending inventory during booking attempts; PostgreSQL exclusion constraints and per-room transaction locks protect against overlapping reservations.
 - Enforce that each hotel has at most one assigned manager and each manager can manage at most one hotel, with manager role and hotel/room ownership constraints in the database and API.
 - Customers may submit hotel applications from their dashboard. Administrator approval promotes the applicant and assigns the hotel in one transaction; rejection retains the application and reason without granting manager access.

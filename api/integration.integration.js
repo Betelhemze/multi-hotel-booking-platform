@@ -111,7 +111,8 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
       '001_initial_schema.sql',
       '002_recent_activity_indexes.sql',
       '003_secure_hotel_onboarding_admin.sql',
-      '004_payment_refund_required.sql'
+      '004_payment_refund_required.sql',
+      '005_chapa_hosted_checkout.sql'
     ]);
     const legacyCancelledPayment = await baselinePool.query(
       "SELECT status FROM payments WHERE provider_reference='LEGACY-CANCELLED-PAYMENT'"
@@ -132,7 +133,8 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
     '001_initial_schema.sql',
     '002_recent_activity_indexes.sql',
     '003_secure_hotel_onboarding_admin.sql',
-    '004_payment_refund_required.sql'
+    '004_payment_refund_required.sql',
+    '005_chapa_hosted_checkout.sql'
   ]);
 
   await runMigrations();
@@ -148,17 +150,17 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
       }
     }
     await writeFile(
-      path.join(temporaryMigrations, '005_test_failure.sql'),
+      path.join(temporaryMigrations, '006_test_failure.sql'),
       'CREATE TABLE migration_rollback_probe (id integer); SELECT 1 / 0;'
     );
 
     await assert.rejects(
       runMigrations({ databasePool: pool, directory: temporaryMigrations }),
-      /005_test_failure\.sql failed and was rolled back/
+      /006_test_failure\.sql failed and was rolled back/
     );
     const rollbackResult = await pool.query(
       `SELECT to_regclass('public.migration_rollback_probe') AS probe,
-              EXISTS (SELECT 1 FROM schema_migrations WHERE filename='004_test_failure.sql') AS recorded`
+              EXISTS (SELECT 1 FROM schema_migrations WHERE filename='006_test_failure.sql') AS recorded`
     );
     assert.equal(rollbackResult.rows[0].probe, null);
     assert.equal(rollbackResult.rows[0].recorded, false);
@@ -548,5 +550,5 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.equal(audit.rows[0].count, 2);
   const settings = await request('/admin/settings', { token: adminToken });
   assert.equal(settings.status, 200);
-  assert.equal(settings.data.settings.currency, 'USD');
+  assert.equal(settings.data.settings.currency, 'ETB');
 });

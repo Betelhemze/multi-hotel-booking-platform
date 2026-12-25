@@ -18,5 +18,8 @@ test('mock provider verifies payment outcomes from server configuration', async 
 });
 
 test('payment adapter rejects providers that do not satisfy the public port', () => {
-  assert.throws(() => new PaymentAdapter({ verify() {} }), /implement initiate\(details\) and verify\(reference\)/);
+  assert.throws(
+    () => new PaymentAdapter({ initiate() {}, verify() {} }),
+    /implement initiate\(details\), verify\(reference\), and cancel\(reference\)/
+  );
 });

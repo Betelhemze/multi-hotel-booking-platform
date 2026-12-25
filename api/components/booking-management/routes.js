@@ -131,6 +131,10 @@ router.patch('/api/bookings/:id/cancel', authenticate, allow('CUSTOMER'), asyncR
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Reservation status changed; refresh and try again' });
     }
+    await client.query(
+      "UPDATE payments SET status='REFUND_REQUIRED' WHERE booking_id=$1 AND status='SUCCEEDED'",
+      [booking.id]
+    );
     const details = await client.query(
       'SELECT h.manager_id,h.name FROM rooms r JOIN hotels h ON h.id=r.hotel_id WHERE r.id=$1',
       [booking.room_id]

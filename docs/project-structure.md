@@ -48,7 +48,8 @@ hotel/
 │   │   ├── 001_initial_schema.sql
 │   │   ├── 002_recent_activity_indexes.sql
 │   │   ├── 003_secure_hotel_onboarding_admin.sql
-│   │   └── 004_payment_refund_required.sql
+│   │   ├── 004_payment_refund_required.sql
+│   │   └── 005_chapa_hosted_checkout.sql
 │   ├── shared/
 │   │   ├── database/
 │   │   │   ├── migrate.js
@@ -134,7 +135,7 @@ hotel/
 - `api/components/`: the seven backend component routers, services, and repository adapters.
 - `api/shared/`: the shared PostgreSQL pool, authentication middleware, HTTP and BIGINT ID validation helpers, and application event bus.
 - `api/shared/config/`: backend-only payment-provider and Chapa environment configuration.
-- `api/migrations/`: ordered, transactional PostgreSQL migrations tracked in `schema_migrations`; migrations also safely baseline a verified pre-migration GrandStay schema. Migration 004 adds an explicit refund-required payment state.
+- `api/migrations/`: ordered, transactional PostgreSQL migrations tracked in `schema_migrations`; migrations also safely baseline a verified pre-migration GrandStay schema. Migration 004 adds an explicit refund-required payment state; migration 005 adds Chapa Hosted Checkout metadata and webhook replay protection.
 - `api/provision-admin.js`: one-off administrator bootstrap and credential rotation; separate from demo seeding.
 - `api/seed.js`: local development/demo accounts and sample hotel, room, booking, and notification data.
 - `api/contracts/`: public backend boundaries such as the payment-provider port.

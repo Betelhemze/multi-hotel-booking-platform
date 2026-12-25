@@ -139,12 +139,15 @@ router.get('/api/admin/users/:id', authenticate, allow('ADMIN'), asyncRoute(asyn
 }));
 
 router.get('/api/admin/settings', authenticate, allow('ADMIN'), (_req, res) => {
+  const chapaEnabled = (process.env.PAYMENT_PROVIDER || 'mock').trim().toLowerCase() === 'chapa';
   res.json({
     settings: {
       environment: process.env.NODE_ENV || 'development',
-      paymentProvider: 'GrandStay Mock Provider',
-      paymentMode: 'simulated; no card details or real money are processed',
-      currency: 'USD',
+      paymentProvider: chapaEnabled ? 'Chapa Hosted Checkout' : 'GrandStay Mock Provider',
+      paymentMode: chapaEnabled
+        ? `Chapa ${process.env.CHAPA_MODE || 'test'} mode; server-side verification required`
+        : 'simulated; no card details or real money are processed',
+      currency: 'ETB',
       reservationHoldMinutes: 10,
       database: 'PostgreSQL',
       roles: ['CUSTOMER', 'HOTEL_MANAGER', 'ADMIN']
