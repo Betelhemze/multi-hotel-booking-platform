@@ -15,13 +15,30 @@
 | 3 | BETELHEM WONDALE ASSEFA | ETS0261/15 |
 | 4 | BEIMNET MELESE KEBEDE | ETS0219/15 |
 
-GrandStay is a multi-hotel booking and management platform with customer, hotel manager, and system administrator portals.
+GrandStay is a web application for discovering hotels, booking rooms, and managing hotel operations. It supports three roles:
 
-The current source tree is documented in [`docs/project-structure.md`](./docs/project-structure.md).
+| Role | Main tasks |
+| --- | --- |
+| Customer | Search hotels and availability, book rooms, manage reservations, and receive notifications. |
+| Hotel manager | Manage an assigned hotel, room types, rooms, prices, availability, and bookings. |
+| Administrator | Review hotel applications and manage users, hotels, bookings, reports, and audit activity. |
+
+The application uses a React and Vite frontend, an Express API, and PostgreSQL. Payments use the local mock provider by default; Chapa Hosted Checkout can be configured for test mode.
+
+## Project documentation
+
+| Document | What it covers |
+| --- | --- |
+| [Multi-Hotel Booking and Management Platform report](<./_MULTI-HOTEL BOOKING AND MANAGEMENT PLATFORM.pdf>) | Project goals, requirements, design, and implementation documentation. |
+| [Architecture](./docs/architecture.md) | Application structure and runtime boundaries. |
+| [Component ownership](./docs/component-ownership.md) | Responsibilities of the backend components. |
+| [Project structure](./docs/project-structure.md) | Repository folders and their purpose. |
+| [Screen coverage](./docs/screen-coverage.md) | Frontend screens and supported workflows. |
+| [OpenAPI contract](./contracts/openapi.yaml) and [AsyncAPI contract](./contracts/asyncapi.yaml) | HTTP operations and in-process event payloads. |
 
 ## Local development
 
-Requirements: Node.js 20+, PostgreSQL 15+ (or Docker Desktop).
+Requirements: Node.js 20+ and PostgreSQL 15+ (or Docker Desktop). The contract validator requires Node.js 22.19+.
 
 ### Use a local PostgreSQL installation
 
@@ -103,6 +120,7 @@ Tests use mock HTTP responses and do not need real Chapa credentials. Chapa v2 r
 - Run unit tests: `npm test`
 - Run backend tests: `npm run test:backend`
 - Run frontend tests: `npm run test:frontend`
+- Validate the OpenAPI and AsyncAPI contracts: `npm run contracts:validate`
 - Run a clean, isolated Docker integration suite: `npm run test:integration`
 - Build the frontend: `npm run build`
 
