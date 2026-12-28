@@ -1,0 +1,368 @@
+asyncapi: 3.1.0
+info:
+  title: GrandStay in-process domain events
+  version: 1.0.0
+  description: >-
+    Delivered inside the API process by publish/subscribe; no network broker. Handlers run in the publisher
+    database transaction.
+channels:
+  BookingCreated:
+    address: BookingCreated
+    messages:
+      BookingCreated:
+        $ref: '#/components/messages/BookingCreated'
+  PaymentSucceeded:
+    address: PaymentSucceeded
+    messages:
+      PaymentSucceeded:
+        $ref: '#/components/messages/PaymentSucceeded'
+  BookingConfirmed:
+    address: BookingConfirmed
+    messages:
+      BookingConfirmed:
+        $ref: '#/components/messages/BookingConfirmed'
+  PaymentFailed:
+    address: PaymentFailed
+    messages:
+      PaymentFailed:
+        $ref: '#/components/messages/PaymentFailed'
+  BookingCancelled:
+    address: BookingCancelled
+    messages:
+      BookingCancelled:
+        $ref: '#/components/messages/BookingCancelled'
+  HotelSubmitted:
+    address: HotelSubmitted
+    messages:
+      HotelSubmitted:
+        $ref: '#/components/messages/HotelSubmitted'
+  HotelApproved:
+    address: HotelApproved
+    messages:
+      HotelApproved:
+        $ref: '#/components/messages/HotelApproved'
+  HotelRejected:
+    address: HotelRejected
+    messages:
+      HotelRejected:
+        $ref: '#/components/messages/HotelRejected'
+  AdminUserRoleUpdated:
+    address: AdminUserRoleUpdated
+    messages:
+      AdminUserRoleUpdated:
+        $ref: '#/components/messages/AdminUserRoleUpdated'
+  AdminUserStatusUpdated:
+    address: AdminUserStatusUpdated
+    messages:
+      AdminUserStatusUpdated:
+        $ref: '#/components/messages/AdminUserStatusUpdated'
+operations:
+  onBookingCreated:
+    action: receive
+    channel:
+      $ref: '#/channels/BookingCreated'
+    summary: Notification Management consumes BookingCreated, published by Booking
+  onPaymentSucceeded:
+    action: receive
+    channel:
+      $ref: '#/channels/PaymentSucceeded'
+    summary: Notification Management consumes PaymentSucceeded, published by Payment
+  onBookingConfirmed:
+    action: receive
+    channel:
+      $ref: '#/channels/BookingConfirmed'
+    summary: Notification Management consumes BookingConfirmed, published by Notification (after PaymentSucceeded)
+  onPaymentFailed:
+    action: receive
+    channel:
+      $ref: '#/channels/PaymentFailed'
+    summary: Notification Management consumes PaymentFailed, published by Payment
+  onBookingCancelled:
+    action: receive
+    channel:
+      $ref: '#/channels/BookingCancelled'
+    summary: Notification Management consumes BookingCancelled, published by Booking
+  onHotelSubmitted:
+    action: receive
+    channel:
+      $ref: '#/channels/HotelSubmitted'
+    summary: Notification Management consumes HotelSubmitted, published by Hotel
+  onHotelApproved:
+    action: receive
+    channel:
+      $ref: '#/channels/HotelApproved'
+    summary: Notification Management consumes HotelApproved, published by Hotel
+  onHotelRejected:
+    action: receive
+    channel:
+      $ref: '#/channels/HotelRejected'
+    summary: Notification Management consumes HotelRejected, published by Hotel
+  onAdminUserRoleUpdated:
+    action: receive
+    channel:
+      $ref: '#/channels/AdminUserRoleUpdated'
+    summary: Notification Management consumes AdminUserRoleUpdated, published by Reporting
+  onAdminUserStatusUpdated:
+    action: receive
+    channel:
+      $ref: '#/channels/AdminUserStatusUpdated'
+    summary: Notification Management consumes AdminUserStatusUpdated, published by Reporting
+components:
+  messages:
+    BookingCreated:
+      name: BookingCreated
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          customerId:
+            type: string
+            description: Database identifier
+          managerId:
+            type: string
+            description: Database identifier
+          bookingId:
+            type: string
+            description: Database identifier
+          reference:
+            type: string
+        required:
+          - actorId
+          - customerId
+          - managerId
+          - bookingId
+          - reference
+    PaymentSucceeded:
+      name: PaymentSucceeded
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          customerId:
+            type: string
+            description: Database identifier
+          managerId:
+            type: string
+            description: Database identifier
+          bookingId:
+            type: string
+            description: Database identifier
+          reference:
+            type: string
+          hotelName:
+            type: string
+        required:
+          - actorId
+          - customerId
+          - managerId
+          - bookingId
+          - reference
+          - hotelName
+    BookingConfirmed:
+      name: BookingConfirmed
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          customerId:
+            type: string
+            description: Database identifier
+          managerId:
+            type: string
+            description: Database identifier
+          bookingId:
+            type: string
+            description: Database identifier
+          reference:
+            type: string
+          hotelName:
+            type: string
+        required:
+          - actorId
+          - customerId
+          - managerId
+          - bookingId
+          - reference
+          - hotelName
+    PaymentFailed:
+      name: PaymentFailed
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          customerId:
+            type: string
+            description: Database identifier
+          managerId:
+            type: string
+            description: Database identifier
+          bookingId:
+            type: string
+            description: Database identifier
+          reference:
+            type: string
+          hotelName:
+            type: string
+        required:
+          - actorId
+          - customerId
+          - managerId
+          - bookingId
+          - reference
+          - hotelName
+    BookingCancelled:
+      name: BookingCancelled
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          customerId:
+            type: string
+            description: Database identifier
+          managerId:
+            type: string
+            description: Database identifier
+          bookingId:
+            type: string
+            description: Database identifier
+          reference:
+            type: string
+          hotelName:
+            type: string
+        required:
+          - actorId
+          - customerId
+          - managerId
+          - bookingId
+          - reference
+          - hotelName
+    HotelSubmitted:
+      name: HotelSubmitted
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          applicantId:
+            type: string
+            description: Database identifier
+          hotelId:
+            type: string
+            description: Database identifier
+          name:
+            type: string
+          city:
+            type: string
+        required:
+          - actorId
+          - applicantId
+          - hotelId
+          - name
+          - city
+    HotelApproved:
+      name: HotelApproved
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          managerId:
+            type: string
+            description: Database identifier
+          hotelId:
+            type: string
+            description: Database identifier
+          name:
+            type: string
+        required:
+          - actorId
+          - managerId
+          - hotelId
+          - name
+    HotelRejected:
+      name: HotelRejected
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          managerId:
+            type:
+              - string
+              - 'null'
+            description: Nullable database identifier.
+          applicantId:
+            type:
+              - string
+              - 'null'
+            description: Nullable database identifier.
+          hotelId:
+            type: string
+            description: Database identifier
+          name:
+            type: string
+          reason:
+            type: string
+        required:
+          - actorId
+          - managerId
+          - applicantId
+          - hotelId
+          - name
+          - reason
+    AdminUserRoleUpdated:
+      name: AdminUserRoleUpdated
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          userId:
+            type: string
+            description: Database identifier
+          previousRole:
+            type: string
+          newRole:
+            type: string
+          eventKey:
+            type: string
+        required:
+          - actorId
+          - userId
+          - previousRole
+          - newRole
+          - eventKey
+    AdminUserStatusUpdated:
+      name: AdminUserStatusUpdated
+      payload:
+        type: object
+        properties:
+          actorId:
+            type: string
+            description: Database identifier
+          userId:
+            type: string
+            description: Database identifier
+          isActive:
+            type: boolean
+          eventKey:
+            type: string
+        required:
+          - actorId
+          - userId
+          - isActive
+          - eventKey

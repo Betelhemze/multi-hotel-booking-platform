@@ -320,6 +320,8 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.equal((await request('/hotels/1.5')).status, 400);
   assert.equal((await request('/hotels/9223372036854775808')).status, 400);
   assert.equal((await request('/hotels/9223372036854775807')).status, 404);
+  assert.equal((await request('/admin/hotels/not-a-number', { token: adminToken })).status, 400);
+  assert.equal((await request('/admin/hotels/9223372036854775807', { token: adminToken })).status, 404);
   assert.equal((await request('/hotels/not-a-number/approve', { token: adminToken, method: 'PATCH' })).status, 400);
   assert.equal((await request('/hotels/not-a-number/reject', { token: adminToken, method: 'PATCH', body: { reason: 'Invalid ID test' } })).status, 400);
   assert.equal((await request('/hotels/not-a-number', { token: managerToken, method: 'PATCH', body: {} })).status, 400);
@@ -328,17 +330,44 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.equal((await request('/admin/users', { token: customerToken })).status, 403);
   assert.equal((await request('/admin/users', { token: managerToken })).status, 403);
   assert.equal((await request('/notifications/not-a-number/read', { token: customerToken, method: 'PATCH' })).status, 400);
+  assert.equal((await request('/notifications/9223372036854775807/read', { token: customerToken, method: 'PATCH' })).status, 404);
   assert.equal((await request('/admin/users/not-a-number', { token: adminToken })).status, 400);
+  assert.equal((await request('/admin/users/9223372036854775807', { token: adminToken })).status, 404);
+  assert.equal((await request('/admin/users/not-a-number/role', { token: adminToken, method: 'PATCH', body: { role: 'ADMIN' } })).status, 400);
+  assert.equal((await request('/admin/users/not-a-number/status', { token: adminToken, method: 'PATCH', body: { isActive: false } })).status, 400);
+  assert.equal((await request('/room-types/not-a-number', { token: managerToken, method: 'PATCH', body: {} })).status, 400);
+  assert.equal((await request('/room-types/not-a-number/rooms', { token: managerToken, method: 'POST', body: { count: 1 } })).status, 400);
+  assert.equal((await request('/rooms/not-a-number', { token: managerToken, method: 'PATCH', body: {} })).status, 400);
+  assert.equal((await request('/rooms/not-a-number/availability', { token: managerToken, method: 'PATCH', body: { date: dateOffset(1), isAvailable: false } })).status, 400);
+  assert.equal((await request('/bookings/not-a-number', { token: customerToken })).status, 400);
+  assert.equal((await request('/bookings/9223372036854775807', { token: customerToken })).status, 404);
+  assert.equal((await request('/bookings/not-a-number/cancel', { token: customerToken, method: 'PATCH' })).status, 400);
   assert.equal((await request('/payments/not-a-number/verify', { token: customerToken, method: 'POST' })).status, 400);
+  assert.equal((await request('/payments/9223372036854775807/verify', { token: customerToken, method: 'POST' })).status, 404);
+  assert.equal((await request('/payments/9223372036854775807/cancel', { token: customerToken, method: 'POST' })).status, 404);
   assert.equal((await request('/admin/bookings?hotelId=9223372036854775808', { token: adminToken })).status, 400);
   assert.equal((await request('/rooms/availability?hotelId=bad&checkIn=2027-03-10&checkOut=2027-03-11', { token: customerToken })).status, 400);
   assert.equal((await request('/bookings', {
     method: 'POST', token: customerToken,
     body: { roomId: 'not-a-number', checkIn: '2027-03-10', checkOut: '2027-03-11', guests: 1 }
   })).status, 400);
+  assert.equal((await request('/bookings', {
+    method: 'POST', token: customerToken,
+    body: { roomId: '9223372036854775808', checkIn: '2027-03-10', checkOut: '2027-03-11', guests: 1 }
+  })).status, 400);
+  assert.equal((await request('/bookings', {
+    method: 'POST', token: customerToken,
+    body: { roomId: '9223372036854775807', checkIn: '2027-03-10', checkOut: '2027-03-11', guests: 1 }
+  })).status, 404);
   assert.equal((await request('/payments', {
     method: 'POST', token: customerToken, body: { bookingId: 'not-a-number' }
   })).status, 400);
+  assert.equal((await request('/payments', {
+    method: 'POST', token: customerToken, body: { bookingId: '9223372036854775808' }
+  })).status, 400);
+  assert.equal((await request('/payments', {
+    method: 'POST', token: customerToken, body: { bookingId: '9223372036854775807' }
+  })).status, 404);
 
   const managerAccessBeforeApproval = await request('/rooms/mine', { token: managerToken });
   assert.equal(managerAccessBeforeApproval.status, 403);
@@ -379,6 +408,10 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
 
   const approved = await request(`/hotels/${hotelId}/approve`, { method: 'PATCH', token: adminToken, body: {} });
   assert.equal(approved.status, 200);
+  assert.equal((await request('/room-types/9223372036854775807', { token: managerToken, method: 'PATCH', body: {} })).status, 404);
+  assert.equal((await request('/room-types/9223372036854775807/rooms', { token: managerToken, method: 'POST', body: { count: 1 } })).status, 404);
+  assert.equal((await request('/rooms/9223372036854775807', { token: managerToken, method: 'PATCH', body: {} })).status, 404);
+  assert.equal((await request('/rooms/9223372036854775807/availability', { token: managerToken, method: 'PATCH', body: { date: dateOffset(1), isAvailable: false } })).status, 404);
   assert.equal(approved.data.hotel.manager_id, managerId);
   assert.equal((await request('/auth/me', { token: managerToken })).data.user.role, 'HOTEL_MANAGER');
   const hotelDetail = await request(`/hotels/${hotelId}`);
@@ -483,6 +516,22 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   });
   assert.equal(reopenRoom.status, 200);
   assert.ok((await request(searchDates)).data.hotels.some((hotel) => String(hotel.id) === String(hotelId)));
+
+  const fullyBlockedDate = dateOffset(13);
+  for (const availableRoom of rooms) {
+    const blockRoom = await request(`/rooms/${availableRoom.room_id}/availability`, {
+      method: 'PATCH',
+      token: managerToken,
+      body: { date: fullyBlockedDate, isAvailable: false }
+    });
+    assert.equal(blockRoom.status, 200);
+  }
+  const fullyBlockedSearch = await request(`/hotels?checkIn=${fullyBlockedDate}&checkOut=${dateOffset(14)}&guests=2`);
+  assert.equal(fullyBlockedSearch.status, 200);
+  assert.ok(!fullyBlockedSearch.data.hotels.some((hotel) => String(hotel.id) === String(hotelId)));
+  const outsideBlockedDates = await request(`/hotels?checkIn=${dateOffset(14)}&checkOut=${dateOffset(15)}&guests=2`);
+  assert.equal(outsideBlockedDates.status, 200);
+  assert.ok(outsideBlockedDates.data.hotels.some((hotel) => String(hotel.id) === String(hotelId)));
 
   const detail = await request(`/bookings/${booking.data.booking.id}`, { token: customerToken });
   assert.equal(detail.status, 200);

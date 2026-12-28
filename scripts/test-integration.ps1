@@ -72,7 +72,7 @@ try {
     throw
   }
 
-  $null = & docker @composeArgs exec -T api node -e "Promise.all(['http://127.0.0.1:4000/api/openapi.json','http://web/api/health','http://web/'].map(url => fetch(url))).then(async responses => { if (responses.some(response => !response.ok)) throw new Error(responses.map(response => response.status).join(',')); const page = await responses[2].text(); if (!page.includes('GrandStay')) throw new Error('Frontend HTML did not contain GrandStay'); console.log('OpenAPI, web proxy API, and frontend HTML checks passed.'); }).catch(error => { console.error(error); process.exit(1); })"
+  $null = & docker @composeArgs exec -T api node -e "Promise.all(['http://127.0.0.1:4000/api/openapi.json','http://web/api/health','http://web/','http://web/hotels/integration-refresh-check'].map(url => fetch(url))).then(async responses => { if (responses.some(response => !response.ok)) throw new Error(responses.map(response => response.status).join(',')); const health = await responses[1].json(); if (health.status !== 'ok') throw new Error('API health did not return ok'); const [home, innerRoute] = await Promise.all([responses[2].text(), responses[3].text()]); if (!home.includes('GrandStay')) throw new Error('Frontend HTML did not contain GrandStay'); if (!innerRoute.includes('GrandStay')) throw new Error('Inner route refresh did not return the frontend application'); console.log('OpenAPI, API health status, frontend HTML, and inner-route refresh checks passed.'); }).catch(error => { console.error(error); process.exit(1); })"
   if ($LASTEXITCODE -ne 0) { throw 'The isolated API, web proxy, or frontend check failed.' }
   Invoke-Compose -Arguments @('ps')
   Invoke-Compose -Arguments @('logs', '--tail', '40')

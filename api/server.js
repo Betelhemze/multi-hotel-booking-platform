@@ -17,6 +17,9 @@ import paymentManagement from './components/payment-management/index.js';
 import notificationManagement from './components/notification-management/index.js';
 import reportingAnalytics from './components/reporting-analytics/index.js';
 
+if (!process.env.DATABASE_URL?.trim()) {
+  throw new Error('DATABASE_URL is required. Set it to the PostgreSQL connection URL before starting the application.');
+}
 if (!process.env.JWT_SECRET) throw new Error('Set JWT_SECRET before starting the API');
 const app = express();
 const port = Number(process.env.PORT || 4000);

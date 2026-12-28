@@ -5,9 +5,10 @@ import { allow, authenticate } from '../../shared/middleware/authentication.js';
 import { canCancelBooking, validateStay } from './service.js';
 import { ApplicationEvent, publish } from '../../shared/events/application-events.js';
 import { asyncRoute } from '../../shared/http.js';
-import { isValidBigIntId } from '../../shared/validation.js';
+import { isValidBigIntId, validateBigIntId } from '../../shared/validation.js';
 
 const router = express.Router();
+router.param('id', validateBigIntId);
 
 router.post('/api/bookings', authenticate, allow('CUSTOMER'), asyncRoute(async (req, res) => {
   const { roomId, checkIn, checkOut, guests } = req.body || {};
@@ -16,7 +17,7 @@ router.post('/api/bookings', authenticate, allow('CUSTOMER'), asyncRoute(async (
   const client = await repository.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [Number(roomId) || 0]);
+    await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [normalizedRoomId]);
     await client.query("UPDATE bookings SET status='EXPIRED' WHERE room_id=$1 AND status='PENDING' AND expires_at<=now()", [roomId]);
     const found = await client.query(
       `SELECT r.id,r.hotel_id,rt.capacity,rt.price,h.manager_id,h.status AS hotel_status

@@ -1,0 +1,1195 @@
+openapi: 3.0.3
+info:
+  title: GrandStay REST API (core interfaces)
+  version: 1.0.0
+servers:
+  - url: /api
+paths:
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Create a customer account
+      operationId: postAuthRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+              required:
+                - name
+                - email
+                - password
+      responses:
+        '201':
+          description: Account and token
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Sign in
+      operationId: postAuthLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+              required:
+                - email
+                - password
+      responses:
+        '200':
+          description: User and token
+        '401':
+          description: Wrong credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Account deactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Current user
+      operationId: getAuthMe
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+              required:
+                - name
+  /hotels:
+    get:
+      tags:
+        - Hotel
+      summary: Search approved hotels
+      operationId: getHotels
+      parameters:
+        - name: destination
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: checkIn
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: checkOut
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: guests
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Hotel list
+        '400':
+          description: Invalid dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      responses:
+        '201':
+          description: Successful response
+        '400':
+          description: Invalid request
+        '409':
+          description: Request conflicts with the current resource state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                city:
+                  type: string
+                country:
+                  type: string
+                address:
+                  type: string
+                description:
+                  type: string
+                imageUrl:
+                  type: string
+              required:
+                - name
+                - city
+  /hotels/applications:
+    post:
+      tags:
+        - Hotel
+      summary: Submit a hotel application
+      operationId: postHotelsApplications
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                city:
+                  type: string
+                country:
+                  type: string
+                address:
+                  type: string
+                description:
+                  type: string
+                imageUrl:
+                  type: string
+              required:
+                - name
+                - city
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Pending hotel
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Customers only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Application already pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /hotels/{id}/approve:
+    patch:
+      tags:
+        - Hotel
+      summary: Approve a hotel (admin)
+      operationId: patchHotelsIdApprove
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Approved hotel
+        '400':
+          description: Invalid or out-of-range identifier
+        '403':
+          description: Admins only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /hotels/{id}/reject:
+    patch:
+      tags:
+        - Hotel
+      summary: Reject a hotel (admin)
+      operationId: patchHotelsIdReject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+              required:
+                - reason
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Rejected hotel
+        '400':
+          description: Reason required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Admins only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /rooms/availability:
+    get:
+      tags:
+        - Room
+      summary: Rooms free for a stay
+      operationId: getRoomsAvailability
+      parameters:
+        - name: hotelId
+          in: query
+          required: false
+          description: Positive signed BIGINT identifier.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+        - name: checkIn
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: checkOut
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: guests
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Room list
+        '400':
+          description: Invalid dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /bookings:
+    post:
+      tags:
+        - Booking
+      summary: Create a pending booking held for 10 minutes
+      operationId: postBookings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                roomId:
+                  type: string
+                  pattern: ^[1-9][0-9]*$
+                  maxLength: 19
+                  description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+                checkIn:
+                  type: string
+                  format: date
+                checkOut:
+                  type: string
+                  format: date
+                guests:
+                  type: integer
+                  minimum: 1
+              required:
+                - roomId
+                - checkIn
+                - checkOut
+                - guests
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Booking
+        '400':
+          description: Invalid stay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Room not bookable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Room unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /bookings/{id}/cancel:
+    patch:
+      tags:
+        - Booking
+      summary: Cancel a confirmed booking
+      operationId: patchBookingsIdCancel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Cancelled booking
+        '400':
+          description: Not eligible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Request conflicts with the current resource state
+  /payments:
+    post:
+      tags:
+        - Payment
+      summary: Start a payment for a pending booking
+      operationId: postPayments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bookingId:
+                  type: string
+                  pattern: ^[1-9][0-9]*$
+                  maxLength: 19
+                  description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+              required:
+                - bookingId
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Successful response
+        '201':
+          description: Payment, with checkoutUrl for Chapa
+        '400':
+          description: Invalid booking ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Not awaiting payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /payments/{id}/verify:
+    post:
+      tags:
+        - Payment
+      summary: Verify a payment on the server
+      operationId: postPaymentsIdVerify
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Payment and booking
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Provider unavailable or mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /payments/{id}/cancel:
+    post:
+      tags:
+        - Payment
+      summary: Cancel a pending payment
+      operationId: postPaymentsIdCancel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Payment and booking
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Already processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Provider error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /payments/chapa/webhook:
+    post:
+      tags:
+        - Payment
+      summary: Chapa webhook, signed with the x-chapa-signature header
+      operationId: postPaymentsChapaWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhook_type:
+                  type: string
+                event:
+                  type: string
+                status:
+                  type: string
+                merchant_reference:
+                  type: string
+                chapa_reference:
+                  type: string
+                amount:
+                  type: integer
+                currency:
+                  type: string
+      responses:
+        '200':
+          description: Received
+        '400':
+          description: Invalid event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Bad signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Details do not match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Verification unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: x-chapa-signature
+          in: header
+          required: true
+          schema:
+            type: string
+  /notifications:
+    get:
+      tags:
+        - Notification
+      summary: Latest 50 notifications
+      operationId: getNotifications
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Notification list
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /notifications/{id}/read:
+    patch:
+      tags:
+        - Notification
+      summary: Mark as read
+      operationId: patchNotificationsIdRead
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Notification
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /reports/bookings:
+    get:
+      tags:
+        - Reporting
+      summary: Booking report (manager or admin)
+      operationId: getReportsBookings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Report rows
+        '403':
+          description: Not allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/reports:
+    get:
+      tags:
+        - Reporting
+      summary: Platform statistics (admin)
+      operationId: getAdminReports
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Statistics
+        '403':
+          description: Admins only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /health:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /hotels/mine:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /hotels/applications/mine:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /hotels/{id}:
+    get:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                city:
+                  type: string
+                address:
+                  type: string
+                description:
+                  type: string
+                imageUrl:
+                  type: string
+  /rooms/calendar:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid request
+        '404':
+          description: Resource not found
+      parameters:
+        - name: startDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+  /room-types:
+    post:
+      responses:
+        '201':
+          description: Successful response
+        '400':
+          description: Invalid request
+        '403':
+          description: Authenticated user does not have permission
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                capacity:
+                  type: integer
+                price:
+                  type: number
+                amenities:
+                  type: array
+                  items:
+                    type: string
+                unitCount:
+                  type: integer
+              required:
+                - name
+                - capacity
+                - price
+  /room-types/{id}:
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '403':
+          description: Authenticated user does not have permission
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                capacity:
+                  type: integer
+                price:
+                  type: number
+                amenities:
+                  type: array
+                  items:
+                    type: string
+    delete:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '403':
+          description: Authenticated user does not have permission
+        '404':
+          description: Resource not found
+        '409':
+          description: Request conflicts with the current resource state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+  /room-types/{id}/rooms:
+    post:
+      responses:
+        '200':
+          description: Successful response
+        '201':
+          description: Resource created
+        '400':
+          description: Invalid or out-of-range identifier
+        '403':
+          description: Authenticated user does not have permission
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                count:
+                  type: integer
+              required:
+                - count
+  /rooms/mine:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /rooms/{id}:
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                price:
+                  type: number
+                isActive:
+                  type: boolean
+  /rooms/{id}/availability:
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+        '409':
+          description: Request conflicts with the current resource state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date:
+                  type: string
+                isAvailable:
+                  type: boolean
+                priceOverride:
+                  type: number
+              required:
+                - date
+                - isAvailable
+  /bookings/my:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /bookings/{id}:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '403':
+          description: Authenticated user does not have permission
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+  /dashboard:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /customer/dashboard:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /admin/hotels:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid request
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+  /admin/hotels/{id}:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+  /admin/users:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid request
+  /admin/users/{id}:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+  /admin/settings:
+    get:
+      responses:
+        '200':
+          description: Successful response
+  /admin/users/{id}/role:
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+        '409':
+          description: Request conflicts with the current resource state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+              required:
+                - role
+  /admin/users/{id}/status:
+    patch:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid or out-of-range identifier
+        '404':
+          description: Resource not found
+        '409':
+          description: Request conflicts with the current resource state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isActive:
+                  type: boolean
+              required:
+                - isActive
+  /admin/bookings:
+    get:
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          description: Invalid hotel identifier or filter
+      parameters:
+        - name: hotelId
+          in: query
+          required: false
+          description: Positive signed BIGINT identifier.
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]*$
+            maxLength: 19
+  /admin/activity:
+    get:
+      responses:
+        '200':
+          description: Successful response
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+    BigIntId:
+      type: string
+      pattern: ^[1-9][0-9]*$
+      maxLength: 19
+      description: Positive signed BIGINT identifier, from 1 through 9223372036854775807.

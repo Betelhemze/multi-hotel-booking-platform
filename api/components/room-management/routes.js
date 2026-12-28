@@ -5,9 +5,10 @@ import { validateStay } from '../booking-management/service.js';
 import { asyncRoute } from '../../shared/http.js';
 import { isValidRoomType, isValidRoomTypePatch } from './service.js';
 import { managerHotel } from '../hotel-management/service.js';
-import { isValidBigIntId } from '../../shared/validation.js';
+import { isValidBigIntId, validateBigIntId } from '../../shared/validation.js';
 
 const router = express.Router();
+router.param('id', validateBigIntId);
 
 router.get('/api/rooms/availability', asyncRoute(async (req, res) => {
   const { hotelId, checkIn, checkOut, guests = 1 } = req.query;
