@@ -1,6 +1,21 @@
-# GrandStay
+# GrandStay: Multi-Hotel Booking and Management Platform
 
-GrandStay is a multi-hotel booking and management MVP with guest, hotel manager, and platform administrator portals. The visual language and the bundled hotel imagery are based on the supplied Stitch design system.
+**Addis Ababa Science and Technology University**
+
+**Department of Software Engineering**
+
+**Software Component Design**
+
+## Project team
+
+| No. | Name | ID Number |
+| --- | --- | --- |
+| 1 | BASLIEL MESFIN AMARE | ETS0200/15 |
+| 2 | BEAMLAK DEREJE MANDEFRO | ETS0204/15 |
+| 3 | BETELHEM WONDALE ASSEFA | ETS0261/15 |
+| 4 | BEIMNET MELESE KEBEDE | ETS0219/15 |
+
+GrandStay is a multi-hotel booking and management platform with customer, hotel manager, and system administrator portals.
 
 The current source tree is documented in [`docs/project-structure.md`](./docs/project-structure.md).
 
@@ -49,27 +64,9 @@ Import the repository into Vercel with the repository root (the directory contai
 
 For local development, leave `VITE_API_URL` unset; Vite continues to proxy `/api` to `http://localhost:4000`. The root `.env.example` has a blank `VITE_API_URL` placeholder for this optional override.
 
-## Database change workflow
-
-Do not edit a migration after it has been applied anywhere. Add the next sequentially numbered SQL file under `api/migrations/` (for example, `006_add_booking_field.sql`), test it against a fresh isolated database and an existing-schema baseline, and deploy it with the application. The migration runner takes a PostgreSQL advisory lock, wraps each file and its history record in one transaction, and skips migrations already present in `schema_migrations`. Keep demo data changes in `api/seed.js`, not in migrations.
-
-## Development-only demo accounts
-
-The following development accounts use `GrandStay2026!`:
-
-| Role | Email |
-| --- | --- |
-| Hotel manager — Harborview | `manager@grandstay.test` |
-| Hotel manager — Alpine Crest | `manager2@grandstay.test` |
-| Customer | `guest@grandstay.test` |
-| Customer | `guest2@grandstay.test` |
-| Customer | `guest3@grandstay.test` |
-
-Do not use these credentials, the integration-only administrator credentials, or the Compose database password outside local development. The mock payment provider never handles card details or real money. To demonstrate a failed payment, set `MOCK_PAYMENT_RESULT=failed` on the API server and restart it; payment verification is performed by the backend adapter.
-
 ## Payment provider configuration
 
-The payment module supports the existing mock provider and Chapa API v2 Hosted Checkout. Room prices and booking totals are stored and displayed in ETB. Chapa expects amounts in integer cents, so a stored booking total of 125.50 ETB is initialized as 12550. The server loads the amount and customer details from PostgreSQL; it never accepts a price from the browser. Keep `PAYMENT_PROVIDER=mock` for local development, or choose `chapa` only when configured with Chapa **test-mode** credentials.
+The payment module supports mock payments and Chapa API v2 Hosted Checkout. Booking amounts are read from PostgreSQL and handled in ETB; the backend verifies payment results. Use `PAYMENT_PROVIDER=mock` for local development or configure Chapa with test credentials before setting it to `chapa`.
 
 | Variable | Purpose |
 | --- | --- |
@@ -81,27 +78,23 @@ The payment module supports the existing mock provider and Chapa API v2 Hosted C
 | `FRONTEND_URL` | Frontend origin used for the Chapa return URL. |
 | `CLIENT_ORIGIN` | Allowed frontend origin for API CORS; use the Vercel site URL on Render. |
 
-To enable test checkout locally, set `PAYMENT_PROVIDER=chapa`, `CHAPA_MODE=test`, `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`, and `CHAPA_BASE_URL=https://api.chapa.global` in the backend environment. Chapa requires an HTTPS return URL, so use a public HTTPS frontend origin (for example, the Vercel URL) for `FRONTEND_URL`, even when running the API locally. On Render, set both `FRONTEND_URL` and `CLIENT_ORIGIN` to `https://multi-hotel-booking-platform.vercel.app`; keep the API key and webhook secret in Render's private environment settings. Do not place them in Vercel variables, `VITE_` variables, frontend source, logs, or Git.
+For test checkout, configure `PAYMENT_PROVIDER=chapa`, `CHAPA_MODE=test`, `CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`, and `CHAPA_BASE_URL=https://api.chapa.global` on the backend. Set `FRONTEND_URL` and `CLIENT_ORIGIN` to the frontend origin. Chapa secrets belong only in the backend's private environment settings, never in Vercel variables, `VITE_` variables, frontend source, or Git.
 
 Register this HTTPS URL in the Chapa dashboard, selecting the **Signature / x-chapa-signature** authentication method and using the same webhook secret as `CHAPA_WEBHOOK_SECRET`:
 
 `https://multi-hotel-booking-platform.onrender.com/api/payments/chapa/webhook`
 
-The webhook handler authenticates the exact raw request bytes, verifies the payment with Chapa, checks the merchant reference, Chapa reference, ETB amount, and mode against the stored payment, then applies the result transactionally. The frontend returns to `/payment/:bookingId/return?paymentId=...` and asks the backend to verify; the return query itself is never considered payment proof. The cancellation page likewise displays only the backend-verified status. Chapa cancellations/failures release pending bookings; paid-booking refunds are not automated and remain `REFUND_REQUIRED` until an actual refund is confirmed.
+The webhook handler verifies the signature and confirms payment with Chapa before updating the stored payment. The frontend also asks the backend to verify returned payments; a browser redirect alone is not proof of payment. Refunds are not automated.
 
 Tests use mock HTTP responses and do not need real Chapa credentials. Chapa v2 reference material: [Hosted Checkout](https://docs.chapa.global/docs/v2/integrations/accept-payment), [Verify Payments](https://docs.chapa.global/docs/v2/integrations/verify-payment), and [Webhook Overview](https://docs.chapa.global/docs/v2/integrations/webhooks).
 
-## Included workflows
+## Main features
 
-- Browse approved hotels, filter by rating, nightly price, and facilities, check dates and room capacity, create a pending booking, and complete payment through the selected mock or Chapa provider.
-- Expire stale pending inventory during booking attempts; PostgreSQL exclusion constraints and per-room transaction locks protect against overlapping reservations.
-- Enforce that each hotel has at most one assigned manager and each manager can manage at most one hotel, with manager role and hotel/room ownership constraints in the database and API.
-- Customers may submit hotel applications from their dashboard. Administrator approval promotes the applicant and assigns the hotel in one transaction; rejection retains the application and reason without granting manager access.
-- Cancel a customer's pending or confirmed booking before check-in; a successful payment on a cancelled booking is marked `REFUND_REQUIRED` until an actual refund workflow confirms completion.
-- Submit a manager-owned hotel for review; admins approve or reject it and the manager receives an in-app notification.
-- Managers update assigned hotel profiles, create or edit room types, add multiple physical room units, change base nightly rates, pause or activate rooms, and manage date-specific availability and price overrides from the calendar. Administrators review applications, manage users and account status, monitor hotels and bookings, view database-backed platform reports, and review immutable audit activity.
-- Guests have a dedicated dashboard, booking list, and reservation detail/cancellation page. Managers can open reservation details. Admins have hotel and user detail pages plus a read-only system settings page.
-- Export booking and report rows as CSV. PDF and Excel exports are not implemented.
+- Browse hotels, check availability, book rooms, and manage reservations.
+- Customer hotel applications and administrator review/approval.
+- Manager tools for hotel profiles, rooms, prices, availability, and bookings.
+- Administrator tools for users, hotels, bookings, reports, and audit activity.
+- In-app notifications and CSV exports.
 
 ## API and tests
 
@@ -111,12 +104,6 @@ Tests use mock HTTP responses and do not need real Chapa credentials. Chapa v2 r
 - Run a clean, isolated Docker integration suite: `npm run test:integration`
 - Build the frontend: `npm run build`
 
-The backend is a modular monolith, not seven separately deployed services. `api/server.js` is the composition root and mounts the seven component routers under `api/components/`. Each component has a route/controller module and a repository adapter that uses the one shared PostgreSQL pool. Shared authentication, HTTP helpers, event infrastructure, and public contracts live outside the domain components. Booking, payment, cancellation, and hotel-review operations publish awaited in-process application events. Notification and audit handlers consume those events using the same database transaction where the workflow is transactional; no external message broker is used.
+The application is a modular monolith with a React/Vite frontend, Node.js/Express API, and PostgreSQL database. See [architecture](./docs/architecture.md), [component ownership](./docs/component-ownership.md), [project structure](./docs/project-structure.md), and [screen coverage](./docs/screen-coverage.md) for technical details.
 
-The room availability interface is `GET /api/rooms/availability`; managers use `GET /api/rooms/calendar` and `PATCH /api/rooms/:id/availability` for date-level inventory and nightly-price overrides. Booking creation rechecks all dates under a transaction and room lock, prices each night from the effective rate, and remains protected by PostgreSQL's overlap exclusion constraint. `PaymentAdapter` implements the public payment-provider contract. The mock provider never handles card details or real money.
-
-The frontend keeps its existing app shell and primary discovery/checkout screens in `src/App.jsx`; extracted customer, manager, and admin pages live under `src/portals/`, and API/feedback helpers live in `src/shared/`. The screen inventory and remaining Stitch-design differences are tracked in [`docs/screen-coverage.md`](./docs/screen-coverage.md).
-
-The integration command builds and starts a uniquely named Compose project with a newly created test-only PostgreSQL volume, seeds it, runs API/database workflows, checks the API/OpenAPI and web proxy, then removes only that temporary project and volume. It does not stop or alter the normal `hotel` Compose project or its `grandstay-db` volume. Review deployment security, rate limiting, monitoring, secrets, and payment-provider credentials before any production use.
-
-Architecture, component ownership/dependencies, API boundaries, and contribution rules are described in [`docs/architecture.md`](./docs/architecture.md), [`docs/component-ownership.md`](./docs/component-ownership.md), and [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+Contribution guidelines are in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
