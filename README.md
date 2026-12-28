@@ -35,6 +35,7 @@ The application uses a React and Vite frontend, an Express API, and PostgreSQL. 
 | [Project structure](./docs/project-structure.md) | Repository folders and their purpose. |
 | [Screen coverage](./docs/screen-coverage.md) | Frontend screens and supported workflows. |
 | [OpenAPI contract](./contracts/openapi.yaml) and [AsyncAPI contract](./contracts/asyncapi.yaml) | HTTP operations and in-process event payloads. |
+| [View the Figma Design](https://www.figma.com/design/Yi1iSbSP0lKShL9UZqNqhM/GrandStay--UI-Design?node-id=0-1&t=ihskTu5vpCgDOpqo-1) | UI design mockups and screen layouts for the GrandStay platform. |
 
 ## Local development
 
