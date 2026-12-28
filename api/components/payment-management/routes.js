@@ -2,10 +2,9 @@ import express from 'express';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { repository as defaultRepository } from './repository.js';
 import {
+  createPaymentRuntime,
   createMerchantReference,
-  etbToChapaMinorUnits,
-  paymentAdapter as defaultPaymentAdapter,
-  paymentConfiguration as defaultPaymentConfiguration
+  etbToChapaMinorUnits
 } from './service.js';
 import { allow, authenticate } from '../../shared/middleware/authentication.js';
 import { ApplicationEvent, publish } from '../../shared/events/application-events.js';
@@ -58,16 +57,20 @@ function minorUnits(value) {
   return Number.isSafeInteger(amount) ? amount : null;
 }
 
-function providerResultMatches(payment, result, configuration = defaultPaymentConfiguration) {
+function providerResultMatches(payment, result, configuration) {
   return result
     && result.currency === payment.currency
     && result.amountMinorUnits === etbToChapaMinorUnits(payment.amount)
     && result.merchantReference === payment.merchant_reference
     && result.providerPaymentReference === payment.provider_payment_reference
-    && (!result.mode || result.mode.toLowerCase() === configuration.chapaMode);
+    && (!result.mode || result.mode.toLowerCase() === configuration?.chapaMode);
 }
 
-async function settleVerifiedPayment(database, paymentId, providerResult, { webhookHash, webhookEvent } = {}) {
+async function settleVerifiedPayment(database, paymentId, providerResult, {
+  webhookHash,
+  webhookEvent,
+  paymentConfiguration
+} = {}) {
   const client = await database.connect();
   try {
     await client.query('BEGIN');
@@ -96,7 +99,7 @@ async function settleVerifiedPayment(database, paymentId, providerResult, { webh
       }
     }
 
-    if (payment.provider === 'chapa' && !providerResultMatches(payment, providerResult)) {
+    if (payment.provider === 'chapa' && !providerResultMatches(payment, providerResult, paymentConfiguration)) {
       const error = new Error('Chapa payment verification did not match the stored payment');
       error.code = 'PAYMENT_MISMATCH';
       throw error;
@@ -194,18 +197,21 @@ function makeChapaCustomer(name, email) {
 
 export function createPaymentRouter({
   repository = defaultRepository,
-  paymentAdapter = defaultPaymentAdapter,
-  paymentConfiguration = defaultPaymentConfiguration,
+  paymentAdapter,
+  paymentConfiguration,
   authenticateMiddleware = authenticate,
   allowMiddleware = allow
 } = {}) {
+  const runtime = paymentAdapter && paymentConfiguration ? null : createPaymentRuntime();
+  const activePaymentAdapter = paymentAdapter || runtime.paymentAdapter;
+  const activePaymentConfiguration = paymentConfiguration || runtime.paymentConfiguration;
   const router = express.Router();
   router.param('id', validateBigIntId);
 
   router.post('/api/payments/chapa/webhook', asyncRoute(async (req, res) => {
-    if (paymentConfiguration.provider !== 'chapa') return res.status(404).json({ error: 'Payment webhook is not enabled' });
+    if (activePaymentConfiguration.provider !== 'chapa') return res.status(404).json({ error: 'Payment webhook is not enabled' });
     if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'Invalid webhook body' });
-    if (!isValidChapaWebhookSignature(req.body, req.get('x-chapa-signature'), paymentConfiguration.chapa.webhookSecret)) {
+    if (!isValidChapaWebhookSignature(req.body, req.get('x-chapa-signature'), activePaymentConfiguration.chapa.webhookSecret)) {
       return res.status(401).json({ error: 'Invalid webhook signature' });
     }
 
@@ -222,7 +228,7 @@ export function createPaymentRouter({
     if (!webhookEvents.has(event.event) || webhookEvents.get(event.event) !== event.status) {
       return res.status(400).json({ error: 'Unsupported payment event' });
     }
-    if (event.mode && String(event.mode).toLowerCase() !== paymentConfiguration.chapaMode) {
+    if (event.mode && String(event.mode).toLowerCase() !== activePaymentConfiguration.chapaMode) {
       return res.status(400).json({ error: 'Webhook environment does not match this service' });
     }
     const eventAmount = minorUnits(event.amount);
@@ -248,7 +254,7 @@ export function createPaymentRouter({
 
     let verification;
     try {
-      verification = await paymentAdapter.verify(payment.provider_payment_reference || payment.merchant_reference);
+      verification = await activePaymentAdapter.verify(payment.provider_payment_reference || payment.merchant_reference);
     } catch {
       return res.status(502).json({ error: 'Payment provider verification is temporarily unavailable' });
     }
@@ -256,7 +262,8 @@ export function createPaymentRouter({
     try {
       settled = await settleVerifiedPayment(repository, payment.id, verification, {
         webhookHash: bodyHash,
-        webhookEvent: event.event
+        webhookEvent: event.event,
+        paymentConfiguration: activePaymentConfiguration
       });
     } catch (error) {
       if (error.code === 'PAYMENT_MISMATCH') return res.status(422).json({ error: 'Verified payment details do not match' });
@@ -292,7 +299,7 @@ export function createPaymentRouter({
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Reservation is not awaiting payment' });
       }
-      if (paymentConfiguration.provider === 'chapa') {
+      if (activePaymentConfiguration.provider === 'chapa') {
         try {
           amountMinorUnits = etbToChapaMinorUnits(booking.total);
         } catch {
@@ -307,7 +314,7 @@ export function createPaymentRouter({
         [booking.id]
       );
       if (existing.rows[0]) {
-        if (existing.rows[0].provider !== paymentConfiguration.provider) {
+        if (existing.rows[0].provider !== activePaymentConfiguration.provider) {
           await client.query('ROLLBACK');
           return res.status(409).json({ error: 'A payment attempt already exists for this reservation' });
         }
@@ -318,14 +325,14 @@ export function createPaymentRouter({
           return res.json({ payment: safePayment(payment), checkoutUrl: payment.checkout_url });
         }
       } else {
-        const merchantReference = paymentConfiguration.provider === 'chapa' ? createMerchantReference() : null;
-        const idempotencyKey = paymentConfiguration.provider === 'chapa' ? randomUUID() : null;
+        const merchantReference = activePaymentConfiguration.provider === 'chapa' ? createMerchantReference() : null;
+        const idempotencyKey = activePaymentConfiguration.provider === 'chapa' ? randomUUID() : null;
         const created = await client.query(
           `INSERT INTO payments
              (booking_id,provider_reference,amount,status,provider,currency,merchant_reference,idempotency_key)
            VALUES ($1,$2,$3,'PENDING',$4,'ETB',$5,$6) RETURNING *`,
           [booking.id, merchantReference || `INITIALIZING-${randomUUID()}`, booking.total,
-            paymentConfiguration.provider, merchantReference, idempotencyKey]
+            activePaymentConfiguration.provider, merchantReference, idempotencyKey]
         );
         payment = created.rows[0];
       }
@@ -337,7 +344,7 @@ export function createPaymentRouter({
       client.release();
     }
 
-    const initiated = await paymentAdapter.initiate(paymentConfiguration.provider === 'chapa'
+    const initiated = await activePaymentAdapter.initiate(activePaymentConfiguration.provider === 'chapa'
       ? {
           amountMinorUnits,
           currency: payment.currency,
@@ -346,7 +353,7 @@ export function createPaymentRouter({
           customer: makeChapaCustomer(booking.customer_name, booking.customer_email),
           bookingId: booking.id,
           paymentId: payment.id,
-          returnUrl: `${paymentConfiguration.chapa.frontendUrl}/payment/${booking.id}/return?paymentId=${payment.id}`
+          returnUrl: `${activePaymentConfiguration.chapa.frontendUrl}/payment/${booking.id}/return?paymentId=${payment.id}`
         }
       : { amount: payment.amount, bookingId: booking.id });
 
@@ -361,7 +368,7 @@ export function createPaymentRouter({
     res.status(reused ? 200 : 201).json({
       payment: safePayment(current),
       ...(initiated.checkoutUrl ? { checkoutUrl: initiated.checkoutUrl } : {}),
-      provider: paymentConfiguration.provider === 'chapa' ? 'Chapa' : 'GrandStay Mock Provider'
+      provider: activePaymentConfiguration.provider === 'chapa' ? 'Chapa' : 'GrandStay Mock Provider'
     });
   }));
 
@@ -379,7 +386,7 @@ export function createPaymentRouter({
 
     let providerResult;
     try {
-      providerResult = await paymentAdapter.verify(
+      providerResult = await activePaymentAdapter.verify(
         payment.provider === 'chapa'
           ? payment.provider_payment_reference || payment.merchant_reference
           : payment.provider_reference
@@ -389,13 +396,15 @@ export function createPaymentRouter({
     }
     let settled;
     try {
-      settled = await settleVerifiedPayment(repository, payment.id, providerResult);
+      settled = await settleVerifiedPayment(repository, payment.id, providerResult, {
+        paymentConfiguration: activePaymentConfiguration
+      });
     } catch (error) {
       if (error.code === 'PAYMENT_MISMATCH') return res.status(502).json({ error: 'Payment provider verification did not match this reservation' });
       throw error;
     }
     if (settled.notFound) return res.status(404).json({ error: 'Payment not found' });
-    if (payment.provider === 'chapa' && !providerResultMatches(payment, providerResult, paymentConfiguration)) {
+    if (payment.provider === 'chapa' && !providerResultMatches(payment, providerResult, activePaymentConfiguration)) {
       return res.status(502).json({ error: 'Payment provider verification did not match this reservation' });
     }
     res.json({
@@ -418,11 +427,11 @@ export function createPaymentRouter({
 
     let providerResult;
     try {
-      providerResult = await paymentAdapter.cancel(
+      providerResult = await activePaymentAdapter.cancel(
         payment.provider === 'chapa' ? payment.merchant_reference : payment.provider_reference
       );
       if (providerResult.status === 'SUCCEEDED') {
-        providerResult = await paymentAdapter.verify(
+        providerResult = await activePaymentAdapter.verify(
           payment.provider_payment_reference || payment.merchant_reference || payment.provider_reference
         );
       }
@@ -432,13 +441,15 @@ export function createPaymentRouter({
 
     let settled;
     try {
-      settled = await settleVerifiedPayment(repository, payment.id, providerResult);
+      settled = await settleVerifiedPayment(repository, payment.id, providerResult, {
+        paymentConfiguration: activePaymentConfiguration
+      });
     } catch (error) {
       if (error.code === 'PAYMENT_MISMATCH') return res.status(502).json({ error: 'Payment provider response did not match this reservation' });
       throw error;
     }
     if (settled.notFound) return res.status(404).json({ error: 'Payment not found' });
-    if (payment.provider === 'chapa' && !providerResultMatches(payment, providerResult, paymentConfiguration)) {
+    if (payment.provider === 'chapa' && !providerResultMatches(payment, providerResult, activePaymentConfiguration)) {
       return res.status(502).json({ error: 'Payment provider response did not match this reservation' });
     }
     res.json({ payment: safePayment(settled.payment), booking: settled.booking || { status: settled.bookingStatus } });
@@ -446,5 +457,3 @@ export function createPaymentRouter({
 
   return router;
 }
-
-export default createPaymentRouter();

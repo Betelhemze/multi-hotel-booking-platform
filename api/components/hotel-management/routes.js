@@ -4,9 +4,11 @@ import { allow, authenticate } from '../../shared/middleware/authentication.js';
 import { validateStay } from '../booking-management/service.js';
 import { ApplicationEvent, publish } from '../../shared/events/application-events.js';
 import { asyncRoute, hotelQuery, publicHotelFields } from '../../shared/http.js';
+import { validateBigIntId } from '../../shared/validation.js';
 import { managerHotel } from './service.js';
 
 const router = express.Router();
+router.param('id', validateBigIntId);
 
 router.get('/api/hotels', asyncRoute(async (req, res) => {
   const { destination = '', checkIn, checkOut, guests } = req.query;
@@ -19,6 +21,10 @@ router.get('/api/hotels', asyncRoute(async (req, res) => {
     sql += ` AND EXISTS (
       SELECT 1 FROM rooms r JOIN room_types rt2 ON rt2.id=r.room_type_id
       WHERE r.hotel_id=h.id AND r.is_active AND rt2.capacity >= $4
+      AND NOT EXISTS (
+        SELECT 1 FROM room_availability ra WHERE ra.room_id=r.id
+        AND ra.date >= $2::date AND ra.date < $3::date AND ra.is_available=FALSE
+      )
       AND NOT EXISTS (
         SELECT 1 FROM bookings b WHERE b.room_id=r.id
         AND b.status IN ('PENDING','CONFIRMED')

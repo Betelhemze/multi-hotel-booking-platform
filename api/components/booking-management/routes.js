@@ -5,11 +5,14 @@ import { allow, authenticate } from '../../shared/middleware/authentication.js';
 import { canCancelBooking, validateStay } from './service.js';
 import { ApplicationEvent, publish } from '../../shared/events/application-events.js';
 import { asyncRoute } from '../../shared/http.js';
+import { isValidBigIntId } from '../../shared/validation.js';
 
 const router = express.Router();
 
 router.post('/api/bookings', authenticate, allow('CUSTOMER'), asyncRoute(async (req, res) => {
   const { roomId, checkIn, checkOut, guests } = req.body || {};
+  const normalizedRoomId = typeof roomId === 'number' && Number.isSafeInteger(roomId) ? String(roomId) : roomId;
+  if (!isValidBigIntId(normalizedRoomId)) return res.status(400).json({ error: 'Invalid room ID' });
   const client = await repository.connect();
   try {
     await client.query('BEGIN');
@@ -121,10 +124,10 @@ router.patch('/api/bookings/:id/cancel', authenticate, allow('CUSTOMER'), asyncR
     }
     if (!canCancelBooking(booking)) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Confirmed reservations can only be cancelled before check-in day' });
+      return res.status(400).json({ error: 'Reservations can only be cancelled before check-in day' });
     }
     const result = await client.query(
-      "UPDATE bookings SET status='CANCELLED' WHERE id=$1 AND status='CONFIRMED' RETURNING *",
+      "UPDATE bookings SET status='CANCELLED' WHERE id=$1 AND status IN ('PENDING','CONFIRMED') RETURNING *",
       [booking.id]
     );
     if (!result.rows[0]) {

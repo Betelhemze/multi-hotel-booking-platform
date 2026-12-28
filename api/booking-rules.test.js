@@ -14,5 +14,6 @@ test('cancellation is allowed only for confirmed bookings before check-in', () =
   assert.equal(canCancelBooking({ status: 'CONFIRMED', check_in: '2027-04-02' }, '2027-04-01'), true);
   assert.equal(canCancelBooking({ status: 'CONFIRMED', check_in: new Date('2027-04-02T00:00:00.000Z') }, '2027-04-01'), true);
   assert.equal(canCancelBooking({ status: 'CONFIRMED', check_in: '2027-04-01' }, '2027-04-01'), false);
-  assert.equal(canCancelBooking({ status: 'PENDING', check_in: '2027-04-02' }, '2027-04-01'), false);
+  assert.equal(canCancelBooking({ status: 'PENDING', check_in: '2027-04-02' }, '2027-04-01'), true);
+  assert.equal(canCancelBooking({ status: 'EXPIRED', check_in: '2027-04-02' }, '2027-04-01'), false);
 });

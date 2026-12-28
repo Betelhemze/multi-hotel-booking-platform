@@ -174,13 +174,28 @@ export class PaymentAdapter {
   }
 }
 
-const configuration = loadPaymentConfiguration();
-const provider = configuration.provider === 'chapa'
-  ? new ChapaPaymentProvider(configuration.chapa)
-  : new MockPaymentProvider();
+export function createPaymentRuntime(environment = process.env) {
+  const paymentConfiguration = loadPaymentConfiguration(environment);
+  const provider = paymentConfiguration.provider === 'chapa'
+    ? new ChapaPaymentProvider(paymentConfiguration.chapa)
+    : new MockPaymentProvider();
+  return {
+    paymentAdapter: new PaymentAdapter(provider),
+    paymentConfiguration
+  };
+}
 
-export const paymentAdapter = new PaymentAdapter(provider);
-export const paymentConfiguration = configuration;
+let defaultRuntime;
+function getDefaultRuntime() {
+  if (!defaultRuntime) defaultRuntime = createPaymentRuntime();
+  return defaultRuntime;
+}
+
+export const paymentAdapter = Object.freeze({
+  initiate: (...args) => getDefaultRuntime().paymentAdapter.initiate(...args),
+  verify: (...args) => getDefaultRuntime().paymentAdapter.verify(...args),
+  cancel: (...args) => getDefaultRuntime().paymentAdapter.cancel(...args)
+});
 
 export function createMerchantReference() {
   return `GS${randomBytes(9).toString('hex')}`;

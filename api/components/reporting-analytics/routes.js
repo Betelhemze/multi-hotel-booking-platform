@@ -6,8 +6,10 @@ import { asyncRoute, publicHotelFields } from '../../shared/http.js';
 import { bookingReportScope } from './service.js';
 import { managerHotel } from '../hotel-management/service.js';
 import { ApplicationEvent, publish } from '../../shared/events/application-events.js';
+import { isValidBigIntId, validateBigIntId } from '../../shared/validation.js';
 
 const router = express.Router();
+router.param('id', validateBigIntId);
 
 router.get('/api/dashboard', authenticate, allow('HOTEL_MANAGER', 'ADMIN'), asyncRoute(async (req, res) => {
   if (req.user.role === 'ADMIN') {
@@ -33,9 +35,11 @@ router.get('/api/dashboard', authenticate, allow('HOTEL_MANAGER', 'ADMIN'), asyn
         count(*) FILTER (WHERE status='SUCCEEDED')::int AS succeeded_count,
         count(*) FILTER (WHERE status='FAILED')::int AS failed_count,
         count(*) FILTER (WHERE status='REFUNDED')::int AS refunded_count,
+        count(*) FILTER (WHERE status='REFUND_REQUIRED')::int AS refund_required_count,
         COALESCE(sum(amount) FILTER (WHERE status='SUCCEEDED'),0) AS succeeded_amount,
         COALESCE(sum(amount) FILTER (WHERE status='PENDING'),0) AS pending_amount,
-        COALESCE(sum(amount) FILTER (WHERE status='REFUNDED'),0) AS refunded_amount
+        COALESCE(sum(amount) FILTER (WHERE status='REFUNDED'),0) AS refunded_amount,
+        COALESCE(sum(amount) FILTER (WHERE status='REFUND_REQUIRED'),0) AS refund_required_amount
         FROM payments`),
       repository.query(`SELECT ${publicHotelFields},h.applicant_id,
         COALESCE(manager.name,applicant.name) AS manager_name,
@@ -249,7 +253,7 @@ router.patch('/api/admin/users/:id/status', authenticate, allow('ADMIN'), asyncR
 router.get('/api/admin/bookings', authenticate, allow('ADMIN'), asyncRoute(async (req, res) => {
   const { search = '', status = '', hotelId = '', from = '', to = '', paymentStatus = '' } = req.query;
   const bookingStatuses = ['PENDING', 'CONFIRMED', 'CANCELLED', 'EXPIRED'];
-  const paymentStatuses = ['PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED', 'UNPAID'];
+  const paymentStatuses = ['PENDING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'INCOMPLETE', 'BLOCKED', 'REFUNDED', 'REFUND_REQUIRED', 'UNPAID'];
   const validDate = (value) => {
     if (!value) return true;
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -257,7 +261,7 @@ router.get('/api/admin/bookings', authenticate, allow('ADMIN'), asyncRoute(async
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
   };
   if ((status && !bookingStatuses.includes(status)) || (paymentStatus && !paymentStatuses.includes(paymentStatus))
-    || (hotelId && !/^\d+$/.test(hotelId)) || !validDate(from) || !validDate(to) || (from && to && from > to)) {
+    || (hotelId && !isValidBigIntId(hotelId)) || !validDate(from) || !validDate(to) || (from && to && from > to)) {
     return res.status(400).json({ error: 'Invalid booking filter' });
   }
   const params = [];
@@ -328,9 +332,11 @@ router.get('/api/admin/reports', authenticate, allow('ADMIN'), asyncRoute(async 
       count(*) FILTER (WHERE status='SUCCEEDED')::int AS succeeded_count,
       count(*) FILTER (WHERE status='FAILED')::int AS failed_count,
       count(*) FILTER (WHERE status='REFUNDED')::int AS refunded_count,
+      count(*) FILTER (WHERE status='REFUND_REQUIRED')::int AS refund_required_count,
       COALESCE(sum(amount) FILTER (WHERE status='SUCCEEDED'),0) AS succeeded_amount,
       COALESCE(sum(amount) FILTER (WHERE status='PENDING'),0) AS pending_amount,
-      COALESCE(sum(amount) FILTER (WHERE status='REFUNDED'),0) AS refunded_amount
+      COALESCE(sum(amount) FILTER (WHERE status='REFUNDED'),0) AS refunded_amount,
+      COALESCE(sum(amount) FILTER (WHERE status='REFUND_REQUIRED'),0) AS refund_required_amount
       FROM payments`)
   ]);
   res.json({

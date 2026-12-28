@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: grandstay_test
       POSTGRES_USER: grandstay
-      POSTGRES_PASSWORD: grandstay_test_only
+      POSTGRES_PASSWORD: ${INTEGRATION_DB_PASSWORD:?The integration harness must provide a temporary database password}
     volumes:
       - integration-db:/var/lib/postgresql/data
     healthcheck:
@@ -15,17 +15,19 @@ services:
   api:
     build: .
     environment:
-      DATABASE_URL: postgres://grandstay:grandstay_test_only@db:5432/grandstay_test
-      JWT_SECRET: isolated-integration-test-secret-only
+      DATABASE_URL: postgres://grandstay:${INTEGRATION_DB_PASSWORD:?The integration harness must provide a temporary database password}@db:5432/grandstay_test
+      JWT_SECRET: ${INTEGRATION_JWT_SECRET:?The integration harness must provide a temporary signing secret}
       PORT: 4000
       CLIENT_ORIGIN: http://localhost:58080
       INTEGRATION_TESTS_ENABLED: "true"
       MOCK_PAYMENT_RESULT: success
       PAYMENT_PROVIDER: mock
       CHAPA_MODE: test
+      CHAPA_SECRET_KEY: ""
+      CHAPA_WEBHOOK_SECRET: ""
       FRONTEND_URL: http://localhost:58080
       INITIAL_ADMIN_EMAIL: admin@grandstay.test
-      INITIAL_ADMIN_PASSWORD: GrandStay2026!
+      INITIAL_ADMIN_PASSWORD: ${INTEGRATION_ADMIN_PASSWORD:?The integration harness must provide a temporary admin password}
       INITIAL_ADMIN_NAME: Integration Administrator
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -43,5 +45,11 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 volumes:
   integration-db:

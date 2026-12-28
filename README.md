@@ -50,7 +50,7 @@ Public sign-up always creates a customer. To provision a local administrator, se
 
 ### Use Docker Compose
 
-Run `docker compose up --build -d`, then `docker compose exec api npm run db:seed` and open `http://localhost:8080`. Compose starts PostgreSQL, the API, and the production-built web app. The API is also available directly at `http://localhost:4000`. The Compose database is separate from any PostgreSQL server installed on the host.
+Copy `.env.example` to `.env` and set a URL-safe local `POSTGRES_PASSWORD` plus a strong `JWT_SECRET`. Then run `docker compose up --build -d`, run `docker compose exec api npm run db:seed`, and open `http://localhost:8080`. Compose starts PostgreSQL, the API, and the production-built web app. PostgreSQL, API, and web host ports can be changed in `.env` if local ports are occupied; PostgreSQL is published only on localhost. This is a local-development configuration, not a production deployment recipe.
 
 ## Render PostgreSQL deployment
 
@@ -101,6 +101,8 @@ Tests use mock HTTP responses and do not need real Chapa credentials. Chapa v2 r
 - OpenAPI JSON: `GET /api/openapi.json`
 - Health: `GET /api/health`
 - Run unit tests: `npm test`
+- Run backend tests: `npm run test:backend`
+- Run frontend tests: `npm run test:frontend`
 - Run a clean, isolated Docker integration suite: `npm run test:integration`
 - Build the frontend: `npm run build`
 

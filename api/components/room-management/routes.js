@@ -5,11 +5,13 @@ import { validateStay } from '../booking-management/service.js';
 import { asyncRoute } from '../../shared/http.js';
 import { isValidRoomType, isValidRoomTypePatch } from './service.js';
 import { managerHotel } from '../hotel-management/service.js';
+import { isValidBigIntId } from '../../shared/validation.js';
 
 const router = express.Router();
 
 router.get('/api/rooms/availability', asyncRoute(async (req, res) => {
   const { hotelId, checkIn, checkOut, guests = 1 } = req.query;
+  if (hotelId && !isValidBigIntId(hotelId)) return res.status(400).json({ error: 'Invalid hotel ID' });
   const today = new Date().toISOString().slice(0, 10);
   const dateError = validateStay({ checkIn, checkOut, guests, capacity: Number.MAX_SAFE_INTEGER }, today);
   if (dateError) return res.status(400).json({ error: dateError });

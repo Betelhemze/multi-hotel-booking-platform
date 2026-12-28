@@ -2,8 +2,10 @@ import express from 'express';
 import { repository } from './repository.js';
 import { authenticate } from '../../shared/middleware/authentication.js';
 import { asyncRoute } from '../../shared/http.js';
+import { validateBigIntId } from '../../shared/validation.js';
 
 const router = express.Router();
+router.param('id', validateBigIntId);
 
 router.get('/api/notifications', authenticate, asyncRoute(async (req, res) => {
   const { rows } = await repository.query('SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50', [req.user.sub]);

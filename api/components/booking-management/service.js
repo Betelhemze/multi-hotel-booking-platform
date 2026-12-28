@@ -13,6 +13,7 @@ export function validateStay({ checkIn, checkOut, guests, capacity }, today = ne
 }
 
 export function canCancelBooking(booking, today = new Date().toISOString().slice(0, 10)) {
+  if (booking.status === 'PENDING') return true;
   const checkIn = booking.check_in instanceof Date
     ? booking.check_in.toISOString().slice(0, 10)
     : String(booking.check_in).slice(0, 10);

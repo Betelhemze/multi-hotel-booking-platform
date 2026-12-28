@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir, copyFile, readFile, writeFile, rm } from 'node:fs/promises';
@@ -14,6 +14,7 @@ if (process.env.INTEGRATION_TESTS_ENABLED !== 'true' || !/grandstay_test/.test(p
 }
 
 const apiUrl = 'http://127.0.0.1:4000/api';
+after(async () => pool.end());
 const dateOffset = (days) => {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + days);
@@ -33,7 +34,55 @@ async function request(path, { token, method = 'GET', body } = {}) {
   return { status: response.status, data };
 }
 
+function resolveSchema(schema, document) {
+  if (!schema?.$ref) return schema;
+  return schema.$ref.slice(2).split('/').reduce((value, key) => value[key], document);
+}
+
+function assertSchemaMatches(value, schema, document, location = '$') {
+  const resolved = resolveSchema(schema, document);
+  if (resolved.type === 'object') {
+    assert.ok(value && typeof value === 'object' && !Array.isArray(value), `${location} must be an object`);
+    for (const key of resolved.required || []) {
+      assert.ok(Object.hasOwn(value, key), `${location}.${key} is required`);
+    }
+    for (const [key, propertySchema] of Object.entries(resolved.properties || {})) {
+      if (Object.hasOwn(value, key)) assertSchemaMatches(value[key], propertySchema, document, `${location}.${key}`);
+    }
+  } else if (resolved.type === 'string') {
+    assert.equal(typeof value, 'string', `${location} must be a string`);
+    if (resolved.minLength) assert.ok(value.length >= resolved.minLength, `${location} is too short`);
+    if (resolved.pattern) assert.match(value, new RegExp(resolved.pattern), `${location} has an invalid format`);
+    if (resolved.format === 'email') assert.match(value, /^\S+@\S+\.\S+$/, `${location} must be an email`);
+  } else if (resolved.type === 'integer') {
+    assert.ok(Number.isInteger(value), `${location} must be an integer`);
+  } else if (resolved.type === 'number') {
+    assert.equal(typeof value, 'number', `${location} must be a number`);
+  } else if (resolved.type === 'boolean') {
+    assert.equal(typeof value, 'boolean', `${location} must be a boolean`);
+  } else if (resolved.type === 'array') {
+    assert.ok(Array.isArray(value), `${location} must be an array`);
+    if (resolved.items) value.forEach((item, index) => assertSchemaMatches(item, resolved.items, document, `${location}[${index}]`));
+  }
+  if (resolved.enum) assert.ok(resolved.enum.includes(value), `${location} is not an allowed value`);
+}
+
+function assertRequestMatchesContract(document, path, method, body) {
+  const schema = document.paths[path]?.[method]?.requestBody?.content?.['application/json']?.schema;
+  assert.ok(schema, `OpenAPI request schema missing for ${method.toUpperCase()} ${path}`);
+  assertSchemaMatches(body, schema, document, '$request');
+}
+
+function assertResponseMatchesContract(document, path, method, status, body) {
+  const response = document.paths[path]?.[method]?.responses?.[status];
+  assert.ok(response, `OpenAPI response ${status} missing for ${method.toUpperCase()} ${path}`);
+  const schema = response.content?.['application/json']?.schema;
+  assert.ok(schema, `OpenAPI response schema missing for ${method.toUpperCase()} ${path} ${status}`);
+  assertSchemaMatches(body, schema, document, '$response');
+}
+
 test('isolated customer, manager, room calendar, and admin integration workflow', async (t) => {
+  const apiContract = (await request('/openapi.json')).data;
   const seededCounts = await pool.query(
     `SELECT
        (SELECT count(*)::int FROM users WHERE email = ANY($1::text[])) AS users,
@@ -213,19 +262,15 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   let rejectedHotelId;
   let roomTypeId;
   t.after(async () => {
-    try {
-      await pool.query(
-        `DELETE FROM bookings WHERE customer_id=ANY($1::bigint[])
-         OR room_id IN (SELECT id FROM rooms WHERE hotel_id=ANY($2::bigint[]))`,
-        [[customerId, managerId, elevatedId, rejectedApplicantId].filter(Boolean), [hotelId, rejectedHotelId].filter(Boolean)]
-      );
-      const hotelIds = [hotelId, rejectedHotelId].filter(Boolean);
-      if (hotelIds.length) await pool.query('DELETE FROM hotels WHERE id=ANY($1::bigint[])', [hotelIds]);
-      const ids = [managerId, customerId, elevatedId, rejectedApplicantId].filter(Boolean);
-      if (ids.length) await pool.query('DELETE FROM users WHERE id=ANY($1::bigint[])', [ids]);
-    } finally {
-      await pool.end();
-    }
+    await pool.query(
+      `DELETE FROM bookings WHERE customer_id=ANY($1::bigint[])
+       OR room_id IN (SELECT id FROM rooms WHERE hotel_id=ANY($2::bigint[]))`,
+      [[customerId, managerId, elevatedId, rejectedApplicantId].filter(Boolean), [hotelId, rejectedHotelId].filter(Boolean)]
+    );
+    const hotelIds = [hotelId, rejectedHotelId].filter(Boolean);
+    if (hotelIds.length) await pool.query('DELETE FROM hotels WHERE id=ANY($1::bigint[])', [hotelIds]);
+    const ids = [managerId, customerId, elevatedId, rejectedApplicantId].filter(Boolean);
+    if (ids.length) await pool.query('DELETE FROM users WHERE id=ANY($1::bigint[])', [ids]);
   });
 
   const suffix = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
@@ -262,7 +307,7 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
 
   const adminLogin = await request('/auth/login', {
     method: 'POST',
-    body: { email: 'admin@grandstay.test', password: 'GrandStay2026!' }
+    body: { email: 'admin@grandstay.test', password: process.env.INITIAL_ADMIN_PASSWORD }
   });
   assert.equal(adminLogin.status, 200);
   const adminToken = adminLogin.data.token;
@@ -270,8 +315,18 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   const customerToken = customerRegistration.data.token;
 
   assert.equal((await request('/hotels/not-a-number')).status, 400);
+  assert.equal((await request('/hotels/-1')).status, 400);
+  assert.equal((await request('/hotels/0')).status, 400);
+  assert.equal((await request('/hotels/1.5')).status, 400);
   assert.equal((await request('/hotels/9223372036854775808')).status, 400);
   assert.equal((await request('/hotels/9223372036854775807')).status, 404);
+  assert.equal((await request('/hotels/not-a-number/approve', { token: adminToken, method: 'PATCH' })).status, 400);
+  assert.equal((await request('/hotels/not-a-number/reject', { token: adminToken, method: 'PATCH', body: { reason: 'Invalid ID test' } })).status, 400);
+  assert.equal((await request('/hotels/not-a-number', { token: managerToken, method: 'PATCH', body: {} })).status, 400);
+  assert.equal((await request('/admin/users')).status, 401);
+  assert.equal((await request('/admin/users', { token: 'invalid-token' })).status, 401);
+  assert.equal((await request('/admin/users', { token: customerToken })).status, 403);
+  assert.equal((await request('/admin/users', { token: managerToken })).status, 403);
   assert.equal((await request('/notifications/not-a-number/read', { token: customerToken, method: 'PATCH' })).status, 400);
   assert.equal((await request('/admin/users/not-a-number', { token: adminToken })).status, 400);
   assert.equal((await request('/payments/not-a-number/verify', { token: customerToken, method: 'POST' })).status, 400);
@@ -326,6 +381,22 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.equal(approved.status, 200);
   assert.equal(approved.data.hotel.manager_id, managerId);
   assert.equal((await request('/auth/me', { token: managerToken })).data.user.role, 'HOTEL_MANAGER');
+  const hotelDetail = await request(`/hotels/${hotelId}`);
+  assert.equal(hotelDetail.status, 200);
+  assertResponseMatchesContract(apiContract, '/hotels/{id}', 'get', hotelDetail.status, hotelDetail.data);
+  assert.equal(hotelDetail.data.hotel.name, submitted.data.application.name);
+  const managerHotelUpdate = await request(`/hotels/${hotelId}`, {
+    method: 'PATCH', token: managerToken, body: { description: 'Updated by the assigned manager.' }
+  });
+  assert.equal(managerHotelUpdate.status, 200);
+  const secondManagerLogin = await request('/auth/login', {
+    method: 'POST',
+    body: { email: 'manager2@grandstay.test', password: 'GrandStay2026!' }
+  });
+  assert.equal(secondManagerLogin.status, 200);
+  assert.equal((await request(`/hotels/${hotelId}`, {
+    method: 'PATCH', token: secondManagerLogin.data.token, body: { name: 'Unauthorized change' }
+  })).status, 404);
 
   const createdType = await request('/room-types', {
     method: 'POST',
@@ -378,12 +449,15 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   assert.equal(calendar.status, 200);
   assert.ok(calendar.data.calendar.some((item) => String(item.room_id) === String(blockedRoom.room_id) && item.date.slice(0, 10) === blockedDate && item.is_available === false));
 
+  const bookingBody = { roomId: room.room_id, checkIn: firstNight, checkOut: dateOffset(10), guests: 2 };
+  assertRequestMatchesContract(apiContract, '/bookings', 'post', bookingBody);
   const booking = await request('/bookings', {
     method: 'POST',
     token: customerToken,
-    body: { roomId: room.room_id, checkIn: firstNight, checkOut: dateOffset(10), guests: 2 }
+    body: bookingBody
   });
   assert.equal(booking.status, 201);
+  assertResponseMatchesContract(apiContract, '/bookings', 'post', booking.status, booking.data);
   assert.equal(Number(booking.data.booking.total), 550);
 
   const searchDates = `/hotels?checkIn=${firstNight}&checkOut=${dateOffset(10)}&guests=2`;
@@ -428,17 +502,21 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   const unsafeDelete = await request(`/room-types/${roomTypeId}`, { method: 'DELETE', token: managerToken });
   assert.equal(unsafeDelete.status, 409);
 
+  const paymentBody = { bookingId: booking.data.booking.id };
+  assertRequestMatchesContract(apiContract, '/payments', 'post', paymentBody);
   const paymentStarted = await request('/payments', {
     method: 'POST',
     token: customerToken,
-    body: { bookingId: booking.data.booking.id }
+    body: paymentBody
   });
   assert.equal(paymentStarted.status, 201);
+  assertResponseMatchesContract(apiContract, '/payments', 'post', paymentStarted.status, paymentStarted.data);
   const paymentCompleted = await request(`/payments/${paymentStarted.data.payment.id}/verify`, {
     method: 'POST',
     token: customerToken
   });
   assert.equal(paymentCompleted.status, 200);
+  assertResponseMatchesContract(apiContract, '/payments/{id}/verify', 'post', paymentCompleted.status, paymentCompleted.data);
   assert.equal(paymentCompleted.data.payment.status, 'SUCCEEDED');
   for (const availableRoom of [blockedRoom, rooms[2]]) {
     const reopened = await request(`/rooms/${availableRoom.room_id}/availability`, {
@@ -459,6 +537,7 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
     token: customerToken
   });
   assert.equal(paidCancellation.status, 200);
+  assertResponseMatchesContract(apiContract, '/bookings/{id}/cancel', 'patch', paidCancellation.status, paidCancellation.data);
   const availabilityAfterCancel = await request(`/rooms/availability?hotelId=${hotelId}&checkIn=${firstNight}&checkOut=${dateOffset(10)}&guests=2`);
   assert.ok(availabilityAfterCancel.data.rooms.some((available) => String(available.room_id) === String(room.room_id)));
   const cancelledPayment = await pool.query('SELECT status,provider_reference FROM payments WHERE id=$1', [paymentStarted.data.payment.id]);
@@ -551,4 +630,37 @@ test('isolated customer, manager, room calendar, and admin integration workflow'
   const settings = await request('/admin/settings', { token: adminToken });
   assert.equal(settings.status, 200);
   assert.equal(settings.data.settings.currency, 'ETB');
+});
+
+test('authentication requests and responses conform to the published OpenAPI contract', async (t) => {
+  const specificationResponse = await request('/openapi.json');
+  assert.equal(specificationResponse.status, 200);
+  const specification = specificationResponse.data;
+  const suffix = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  const email = `contract-${suffix}@grandstay.test`;
+  const registrationBody = {
+    name: 'Contract Guest',
+    email,
+    password: 'ContractPass2026!'
+  };
+  t.after(async () => {
+    await pool.query('DELETE FROM users WHERE email=$1', [email]);
+  });
+
+  assertRequestMatchesContract(specification, '/auth/register', 'post', registrationBody);
+  const registration = await request('/auth/register', { method: 'POST', body: registrationBody });
+  assert.equal(registration.status, 201);
+  assertResponseMatchesContract(specification, '/auth/register', 'post', registration.status, registration.data);
+
+  const loginBody = { email, password: registrationBody.password };
+  assertRequestMatchesContract(specification, '/auth/login', 'post', loginBody);
+  const login = await request('/auth/login', { method: 'POST', body: loginBody });
+  assert.equal(login.status, 200);
+  assertResponseMatchesContract(specification, '/auth/login', 'post', login.status, login.data);
+
+  const profileOperation = specification.paths['/auth/me'].get;
+  assert.ok(profileOperation.security?.some((scheme) => scheme.bearerAuth));
+  const profile = await request('/auth/me', { token: login.data.token });
+  assert.equal(profile.status, 200);
+  assertResponseMatchesContract(specification, '/auth/me', 'get', profile.status, profile.data);
 });

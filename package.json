@@ -12,7 +12,9 @@
     "db:migrate": "node api/migrate.js",
     "db:admin": "node api/provision-admin.js",
     "db:seed": "node api/seed.js",
-    "test": "node --test",
+    "test": "npm run test:backend && npm run test:frontend",
+    "test:backend": "node --test \"api/**/*.test.js\"",
+    "test:frontend": "vitest run",
     "test:integration": "powershell -ExecutionPolicy Bypass -File scripts/test-integration.ps1",
     "test:integration:runner": "node --test api/integration.integration.js"
   },
@@ -35,6 +37,9 @@
     "concurrently": "^9.1.2",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "@testing-library/react": "^16.1.0",
+    "jsdom": "^25.0.1",
+    "vitest": "^2.1.8"
   }
 }
